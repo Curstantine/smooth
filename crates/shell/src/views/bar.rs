@@ -736,7 +736,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(&date, 13.0, 400, c.dim);
                     f.gap(7.0);
                 }
-                f.sized(&time, &like, 13.5, 600, c.text);
+                f.sized(&time, &like, 13.0, 600, c.text);
             });
             f.gap(6.0);
             return;
