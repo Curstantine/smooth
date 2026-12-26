@@ -51,10 +51,12 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     });
     if let Some((i, s)) = grown {
         // A panel stays over its island, and one from the side opens away from the pill.
+        // Status sits with the clock on its right edge, so when on the right keep that edge pinned.
         let at = order.iter().position(|o| *o == i).unwrap_or(mid);
         let hold = match at.cmp(&mid) {
             Ordering::Less => 1.0,
             Ordering::Equal => 0.5,
+            Ordering::Greater if i == Island::Status => 1.0,
             Ordering::Greater => 0.0,
         };
         placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
