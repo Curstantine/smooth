@@ -728,26 +728,30 @@ impl Overlay {
         let list: Vec<_> = self.bar.iter().filter_map(|(i, s)| Some((*i, s, &self.carriers.iter().find(|c| c.0 == *i)?.1, which(*i)?))).collect();
         let (first, last) = list.iter().map(|l| far(l.1.rect)).fold((f32::MAX, 0.0f32), |a, f| (a.0.min(f), a.1.max(f)));
         let mut longest = Duration::ZERO;
+        let out_spring = motion.retreat();
+        let out_fade = motion.content_in();
+        let out_slide = out_spring.map_or(Duration::ZERO, |s| Duration::from_secs_f32(s.settle(0.02)));
         for (i, s, c, on) in list {
             let f = far(s.rect);
             // Gathered under the pointer, from where they spread out.
             let pull = if self.alone { 0.0 } else { ((x - s.rect.cx()) * 0.24).clamp(-150.0, 150.0) * self.scale };
+            // What grows from less swings further, so the place of the pointer stands out.
+            let near = (1.0 - f / 600.0).max(0.0);
+            let away = Away { x: pull, y: dy, scale: 0.66 - 0.36 * near };
             let _ = if on {
                 let after = motion.wave(f - first);
                 if i == Island::Apps {
                     let _ = s.page.emerge(&cx, x - s.rect.x, after);
                 }
-                // What grows from less swings further, so the place of the pointer stands out.
-                let near = (1.0 - f / 600.0).max(0.0);
-                c.enter(Away { x: pull, y: dy, scale: 0.66 - 0.36 * near }, motion.emerge(near), after, motion.content_out())
+                c.enter(away, motion.emerge(near), after, motion.content_out())
             } else {
-                // The furthest go first, the last one is where the pointer was.
-                let after = motion.wave((last - f) * 0.4);
+                // Mirror the enter wave in reverse: furthest islands leave first, ending at the pointer.
+                let after = motion.wave(last - f);
                 longest = longest.max(after);
-                c.leave(Away { x: pull * 0.6, y: dy, scale: 0.72 }, motion.sink(), after, motion.popover())
+                c.leave(away, out_spring, after, out_fade)
             };
         }
-        longest + motion.popover()
+        longest + out_fade.max(out_slide)
     }
 
     /// Step aside, or come back. `from`: where along the bar the pointer is, if it is on this screen.
@@ -796,12 +800,6 @@ impl Overlay {
             self.hide_at = Some(Instant::now() + time);
         }
         let _ = self.touch.at(x * self.scale, if st.cfg.bar.edge == Edge::Bottom { self.m.h as f32 } else { 0.0 }, time);
-    }
-    /// An island rises to meet the pointer.
-    pub fn lift(&self, st: &State, i: Island, up: bool, motion: Motion) {
-        let Some(s) = self.surface(Slot::Bar(i)).filter(|s| i != Island::Apps && (!up || matches!(s.what, What::Island(_)))) else { return };
-        let dy = if st.cfg.bar.edge == Edge::Bottom { -3.0 } else { 3.0 } * self.scale;
-        let _ = s.glass.lift(if up && !motion.reduced { dy.round() } else { 0.0 }, motion.follow());
     }
     /// Would something of this size show here, with the pointer there on the desktop?
     pub fn touches(&self, (w, h): (f32, f32), at: (i32, i32)) -> bool {
