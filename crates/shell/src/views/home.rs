@@ -48,12 +48,28 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         y += 52.0 + 10.0;
     }
     if tab(st).is_some() {
-        y += 36.0 + 10.0 + LIST + 10.0;
-    }
-    if h.calendar {
-        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+        y += 36.0 + 10.0 + LIST + PAD;
     }
     (W, y.min(ctx.h - 24.0))
+}
+
+pub fn calendar_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let y = PAD + 50.0 + 12.0 + 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+    (W, y.min(ctx.h - 24.0))
+}
+
+pub fn calendar_draw(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area().inset(PAD, PAD);
+    let mut head = a.cut_top(50.0);
+    a.cut_top(12.0);
+    let time = st.clock(minutes(st.now));
+    let w = ui.p.measure(&time, 30.0, 600) + 6.0;
+    ui.right(&time, head.cut_right(w), 30.0, 600, c.text);
+    head.cut_right(10.0);
+    ui.text(tr("Calendar"), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
+    ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
+    calendar(ui, a);
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -71,10 +87,6 @@ pub fn draw(ui: &mut Ui) {
         ui.spot(b, &tr("Update to {}").replace("{}", &r.version.to_string()), 15.0, Act::Open(What::Update));
         head.cut_right(8.0);
     }
-    let time = st.clock(minutes(st.now));
-    let w = ui.p.measure(&time, 30.0, 600) + 6.0;
-    ui.right(&time, head.cut_right(w), 30.0, 600, c.text);
-    head.cut_right(10.0);
     ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
@@ -101,7 +113,6 @@ pub fn draw(ui: &mut Ui) {
         ui.segments(a.cut_top(36.0), &items);
         a.cut_top(10.0);
         let mut list = a.cut_top(LIST);
-        a.cut_top(10.0);
         if on == Tab::Todo {
             ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
             list.cut_bottom(6.0);
@@ -122,9 +133,6 @@ pub fn draw(ui: &mut Ui) {
             let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
             ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
         }
-    }
-    if h.calendar {
-        calendar(ui, a);
     }
 }
 
