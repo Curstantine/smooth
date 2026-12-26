@@ -1152,7 +1152,7 @@ impl Default for Bar {
             reserve_space: true,
             distance: 8.0,
             backing: Backing::Off,
-            icon_size: 26.0,
+            icon_size: 24.0,
             magnify: true,
             growth: 1.4,
             hop: true,
