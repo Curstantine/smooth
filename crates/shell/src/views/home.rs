@@ -40,12 +40,9 @@ fn agenda_height(st: &State) -> f32 {
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
-    let mut y = PAD + 50.0 + 12.0;
+    let mut y = PAD + 36.0 + 12.0;
     if h.media && st.track.is_some() {
         y += 116.0 + 10.0;
-    }
-    if h.timer {
-        y += 52.0 + 10.0;
     }
     if tab(st).is_some() {
         y += 36.0 + 10.0 + LIST + PAD;
@@ -54,7 +51,11 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
 }
 
 pub fn calendar_size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let y = PAD + 50.0 + 12.0 + 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+    let mut y = PAD + 50.0 + 12.0;
+    if st.cfg.home.timer {
+        y += 52.0 + 10.0;
+    }
+    y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
     (W, y.min(ctx.h - 24.0))
 }
 
@@ -69,6 +70,10 @@ pub fn calendar_draw(ui: &mut Ui) {
     head.cut_right(10.0);
     ui.text(tr("Calendar"), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
+    if st.cfg.home.timer {
+        timer(ui, a.cut_top(52.0));
+        a.cut_top(10.0);
+    }
     calendar(ui, a);
 }
 
@@ -76,7 +81,7 @@ pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let h = &st.cfg.home;
     let mut a = ui.p.area().inset(PAD, PAD);
-    let mut head = a.cut_top(50.0);
+    let mut head = a.cut_top(36.0);
     a.cut_top(12.0);
     let set = head.cut_right(36.0);
     ui.icon_button(set.center(34.0, 34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
@@ -87,15 +92,10 @@ pub fn draw(ui: &mut Ui) {
         ui.spot(b, &tr("Update to {}").replace("{}", &r.version.to_string()), 15.0, Act::Open(What::Update));
         head.cut_right(8.0);
     }
-    ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
-    ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
+    ui.text(&greeting(st), head, 19.0, 600, c.text);
 
     if h.media && st.track.is_some() {
         media(ui, a.cut_top(116.0));
-        a.cut_top(10.0);
-    }
-    if h.timer {
-        timer(ui, a.cut_top(52.0));
         a.cut_top(10.0);
     }
     if let Some(on) = tab(st) {
