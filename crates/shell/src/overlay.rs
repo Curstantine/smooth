@@ -243,9 +243,9 @@ impl Overlay {
     }
     fn shadow(st: &State) -> f32 {
         if st.pal.dark {
-            1.0
+            0.45
         } else {
-            0.55
+            0.35
         }
     }
     /// Pixels of the window as units of the interface.
