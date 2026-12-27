@@ -197,35 +197,12 @@ impl Glass {
         self.frost.replace(Some(v));
         Ok(())
     }
-    /// No border rim or drop shadow, and a progressive translucent bar finish, for a bar that sits
-    /// flush against the screen edge.
+    /// No border rim, drop shadow, or blurred glass backdrop — just a subtle vignette for a bar that
+    /// sits flush against the screen edge.
     pub fn flat(&self) -> Result<()> {
         self.flat.set(true);
         self.rim.SetIsVisible(false)?;
         self.shadow.SetIsVisible(false)
-    }
-    /// Fade a backdrop brush from full strength at the top edge down to clear at the bottom.
-    fn progressive_mask(&self, source: &CompositionBrush, absolute: bool) -> Result<CompositionMaskBrush> {
-        let c = &self.gfx.compositor;
-        let mask = c.CreateLinearGradientBrush()?;
-        if absolute {
-            mask.SetMappingMode(CompositionMappingMode::Absolute)?;
-            mask.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
-            mask.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-            mask.StartAnimation(h!("StartPoint"), &self.expr(h!("Vector2(0, g.py - g.h * g.ay)"))?)?;
-            mask.StartAnimation(h!("EndPoint"), &self.expr(h!("Vector2(0, g.py - g.h * g.ay + Max(g.h, 1))"))?)?;
-        } else {
-            mask.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
-            mask.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        }
-        let stops = mask.ColorStops()?;
-        for (at, a) in [(0.0, 1.0_f32), (0.45, 0.88), (0.74, 0.46), (0.91, 0.14), (1.0, 0.0)] {
-            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, ui_color(Color::WHITE.alpha(a)))?)?;
-        }
-        let masked = c.CreateMaskBrush()?;
-        masked.SetSource(source)?;
-        masked.SetMask(&mask)?;
-        Ok(masked)
     }
     /// A formula in which `g` is the shape.
     fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
@@ -237,46 +214,25 @@ impl Glass {
     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {
         let c = &self.gfx.compositor;
         let flat = self.flat.get();
-        match &s.backdrop {
-            Backdrop::Live => {
-                if let Ok(behind) = c.CreateHostBackdropBrush() {
-                    // Raw blur washes colours out; put some life back.
-                    let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
-                    let sat = match (flat, p.dark) {
-                        (true, true) => 1.75,
-                        (true, false) => 1.55,
-                        (false, true) => 1.55,
-                        (false, false) => 1.35,
-                    };
-                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, sat);
-                    let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
-                    brush.SetSourceParameter(h!("behind"), &behind)?;
-                    if flat {
-                        let base: CompositionBrush = brush.cast()?;
-                        if let Ok(masked) = self.progressive_mask(&base, false) {
-                            self.backdrop.SetBrush(&masked)?;
-                        } else {
-                            self.backdrop.SetBrush(&brush)?;
-                        }
-                    } else {
+        let hide_backdrop = flat && !matches!(s.backdrop, Backdrop::Solid);
+        self.backdrop.SetIsVisible(!hide_backdrop)?;
+        if !hide_backdrop {
+            match &s.backdrop {
+                Backdrop::Live => {
+                    if let Ok(behind) = c.CreateHostBackdropBrush() {
+                        // Raw blur washes colours out; put some life back.
+                        let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
+                        let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
+                        let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
+                        brush.SetSourceParameter(h!("behind"), &behind)?;
                         self.backdrop.SetBrush(&brush)?;
-                    }
-                } else {
-                    self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?;
-                }
-            }
-            Backdrop::Wallpaper(b) => {
-                if flat {
-                    if let Ok(masked) = self.progressive_mask(b, true) {
-                        self.backdrop.SetBrush(&masked)?;
                     } else {
-                        self.backdrop.SetBrush(b)?;
+                        self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?;
                     }
-                } else {
-                    self.backdrop.SetBrush(b)?;
                 }
+                Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
+                Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
             }
-            Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
         }
         if let Some(f) = &*self.frost.borrow() {
             let live = matches!(s.backdrop, Backdrop::Live);

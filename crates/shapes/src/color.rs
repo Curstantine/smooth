@@ -156,14 +156,13 @@ impl Palette {
         if dark {
             let base = Color::from_hsl(h, 0.16, 0.075);
             let deep = Color::from_hsl(h, 0.20, 0.055);
-            let peak = 0.28 + 0.30 * t;
-            let bar_low = Color::from_hsl(h, 0.13, 0.09);
+            let peak = 0.18 + 0.28 * t;
             let bar = [
-                (0.00, Color::from_hsl(h, 0.08, 0.24).alpha(peak)),
-                (0.26, Color::from_hsl(h, 0.11, 0.15).alpha(peak * 0.86)),
-                (0.56, Color::from_hsl(h, 0.13, 0.11).alpha(peak * 0.54)),
-                (0.82, bar_low.alpha(peak * 0.16)),
-                (1.00, bar_low.alpha(0.0)),
+                (0.00, Color::BLACK.alpha(peak)),
+                (0.28, Color::BLACK.alpha(peak * 0.73)),
+                (0.56, Color::BLACK.alpha(peak * 0.38)),
+                (0.82, Color::BLACK.alpha(peak * 0.11)),
+                (1.00, Color::BLACK.alpha(0.0)),
             ];
             Self {
                 dark,
@@ -190,14 +189,13 @@ impl Palette {
             // White glass needs more body than black, or a dark wallpaper makes it look dirty.
             let strength = 1.0 - (1.0 - strength) * 0.62;
             let base = Color::from_hsl(h, 0.30, 0.97);
-            let peak = 0.32 + 0.34 * t;
-            let bar_low = Color::from_hsl(h, 0.08, 0.96);
+            let peak = 0.22 + 0.30 * t;
             let bar = [
-                (0.00, Color::from_hsl(h, 0.08, 0.99).alpha(peak)),
-                (0.28, Color::from_hsl(h, 0.10, 0.98).alpha(peak * 0.85)),
-                (0.58, Color::from_hsl(h, 0.10, 0.97).alpha(peak * 0.54)),
-                (0.82, bar_low.alpha(peak * 0.16)),
-                (1.00, bar_low.alpha(0.0)),
+                (0.00, Color::WHITE.alpha(peak)),
+                (0.28, Color::WHITE.alpha(peak * 0.73)),
+                (0.56, Color::WHITE.alpha(peak * 0.38)),
+                (0.82, Color::WHITE.alpha(peak * 0.11)),
+                (1.00, Color::WHITE.alpha(0.0)),
             ];
             let mut accent = accent;
             while accent.contrast(Color::WHITE) < 4.5 {
@@ -270,6 +268,7 @@ mod tests {
     fn top_bar_tint_is_lighter_and_progressive() {
         let accent = rgb(0x3b82f6);
         for dark in [true, false] {
+            let expected_rgb = if dark { (Color::BLACK.r, Color::BLACK.g, Color::BLACK.b) } else { (Color::WHITE.r, Color::WHITE.g, Color::WHITE.b) };
             let mut prev_peak = 0.0;
             for strength in [0.3, 0.62, 0.95] {
                 let p = Palette::new(dark, accent, strength);
@@ -280,14 +279,12 @@ mod tests {
                     assert!(w[0].0 < w[1].0, "offsets must strictly increase");
                     assert!(w[0].1.a > w[1].1.a, "alphas must strictly decrease");
                 }
+                for (_, c) in p.bar {
+                    assert_eq!((c.r, c.g, c.b), expected_rgb, "vignette stops must keep pure black/white RGB");
+                }
                 assert!(p.bar[0].1.a < p.tint.0.a, "bar must be lighter than glass tint");
                 assert!(p.bar[0].1.a > prev_peak, "peak alpha must increase with strength");
                 prev_peak = p.bar[0].1.a;
-                if dark {
-                    assert!(p.bar[0].1.hsl().2 > p.tint.0.hsl().2 + 0.10, "dark bar top sheen must be lighter than base tint");
-                }
-                let (c0, c1) = (p.bar[3].1, p.bar[4].1);
-                assert_eq!((c0.r, c0.g, c0.b), (c1.r, c1.g, c1.b), "final two stops must share RGB");
             }
         }
     }
