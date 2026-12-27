@@ -1897,9 +1897,21 @@ impl App {
                 }
             }
             Msg::Updated(Ok(())) => {
-                st.update.stage = Stage::Ready;
-                self.dirty |= topic::UPDATE;
-                self.quit();
+                self.keep_timer();
+                match crate::update::apply(self.run.trial) {
+                    Ok(()) => {
+                        self.st.update.stage = Stage::Ready;
+                        self.dirty |= topic::UPDATE;
+                        self.quit();
+                    }
+                    Err(e) => {
+                        if self.panel() != Some(&What::Update) {
+                            self.say(tr("That did not work"), &e);
+                        }
+                        self.st.update.stage = Stage::Failed(e);
+                        self.dirty |= topic::UPDATE;
+                    }
+                }
             }
             Msg::Updated(Err(e)) => {
                 if self.panel() != Some(&What::Update) {

@@ -34,6 +34,11 @@ jobs:
           grep -qx "version = \"$v\"" Cargo.toml
           awk -v v="$v" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Install Velopack CLI
+        run: dotnet tool install -g vpk
       - run: rustup update stable --no-self-update && rustup default stable
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked -p smooth-shell
@@ -41,7 +46,37 @@ jobs:
         run: test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${TAG#v}"
       - name: It starts on a fresh Windows, without the Visual C++ runtime
         run: "! grep -aqi vcruntime140 target/release/smooth.exe"
-      - run: mkdir out && cp target/release/smooth.exe "out/$FILE" && cd out && sha256sum -t "$FILE" > "$FILE.sha256"
+      - name: Download previous Velopack release for deltas
+        if: matrix.file == 'smooth.exe'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out
+          vpk download github --repoUrl "https://github.com/${{ github.repository }}" --token "$GITHUB_TOKEN" --outputDir out
+      - name: Pack Velopack release
+        if: matrix.file == 'smooth.exe'
+        run: |
+          mkdir -p stage out
+          cp target/release/smooth.exe stage/smooth.exe
+          vpk pack \
+            --packId Smooth \
+            --packVersion "${TAG#v}" \
+            --packDir stage \
+            --mainExe smooth.exe \
+            --packTitle Smooth \
+            --packAuthors "Curstantine" \
+            --icon crates/shell/res/smooth.ico \
+            --releaseNotes notes.md \
+            --shortcuts StartMenuRoot \
+            --outputDir out
+      - name: Include standalone exe and checksums
+        run: |
+          mkdir -p out
+          cp target/release/smooth.exe "out/$FILE"
+          cd out
+          sha256sum -t "$FILE" > "$FILE.sha256"
+          cd ..
         env:
           FILE: ${{ matrix.file }}
       - if: matrix.file == 'smooth.exe'
@@ -77,15 +112,17 @@ jobs:
       - name: Attest build provenance
         uses: actions/attest@v4
         with:
-          subject-path: out/smooth*.exe
+          subject-path: |
+            out/smooth*.exe
+            out/*Setup.exe
       # Running copies look for the file with the name for their processor, and compare it with the sum GitHub keeps.
       # When a build that failed is run again, the version is out already and only gets the missing file.
       - id: release
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" out/smooth*.exe out/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" out/* --clobber
           else
-            gh release create "$TAG" out/smooth*.exe out/SHA256SUMS.txt --verify-tag --title "Smooth ${TAG#v}" --notes-file out/notes.md
+            gh release create "$TAG" out/* --verify-tag --title "Smooth ${TAG#v}" --notes-file out/notes.md
             echo new=true >> "$GITHUB_OUTPUT"
           fi
       # The version is out by now, so a Discord that does not answer must not make this look like a failure.
@@ -94,4 +131,4 @@ jobs:
         continue-on-error: true
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
-        run: python3 .github/announce.py "$TAG" out/notes.md
+        run: python3 .github/announce.py "$TAG" notes.md

@@ -126,6 +126,7 @@ pub fn install() -> Done {
 }
 
 /// After an update: *Installed apps* in Windows should show the version that is there now.
+/// Under Velopack, Velopack manages its own Uninstall registry entry so this is a no-op there.
 pub fn refresh() {
     let to = home().join("smooth.exe");
     if exe() != to || util::reg_text(HKEY_CURRENT_USER, REMOVE, "DisplayVersion").is_none() {
@@ -134,6 +135,18 @@ pub fn refresh() {
     let size = to.metadata().map(|m| m.len() / 1024).unwrap_or(0) as u32;
     let _ = util::reg_set_text(HKEY_CURRENT_USER, REMOVE, "DisplayVersion", env!("CARGO_PKG_VERSION"));
     let _ = util::reg_set_u32(HKEY_CURRENT_USER, REMOVE, "EstimatedSize", size);
+}
+
+/// Quiet cleanup invoked by Velopack's `on_before_uninstall_fast_callback` hook.
+/// Must finish quickly and never show blocking dialogs.
+pub fn cleanup_for_uninstall() {
+    taskbar::restore();
+    let _ = set_autostart(false);
+    if claude_undo().is_ok() {
+        for f in [earlier_line(), before_us(&claude_settings())] {
+            let _ = std::fs::remove_file(f);
+        }
+    }
 }
 
 /// Undo all of it. Settings and lists are deleted only when the user says so.
