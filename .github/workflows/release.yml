@@ -27,12 +27,46 @@ jobs:
           grep -qx "version = \"$v\"" Cargo.toml
           awk -v v="$v" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Install Velopack CLI
+        run: dotnet tool install -g vpk
       - run: rustup update stable --no-self-update && rustup default stable
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked -p smooth-shell
       - name: It says what it should
         run: test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${TAG#v}"
-      - run: mkdir out && cp target/release/smooth.exe notes.md out && cd out && sha256sum -t smooth.exe > SHA256SUMS.txt
+      - name: Download previous Velopack release for deltas
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out
+          vpk download github --repoUrl "https://github.com/${{ github.repository }}" --token "$GITHUB_TOKEN" --outputDir out
+      - name: Pack Velopack release
+        run: |
+          mkdir -p stage out
+          cp target/release/smooth.exe stage/smooth.exe
+          vpk pack \
+            --packId Smooth \
+            --packVersion "${TAG#v}" \
+            --packDir stage \
+            --mainExe smooth.exe \
+            --packTitle Smooth \
+            --packAuthors "Curstantine" \
+            --icon crates/shell/res/smooth.ico \
+            --releaseNotes notes.md \
+            --shortcuts StartMenuRoot \
+            --outputDir out
+      - name: Include standalone exe and checksums
+        run: |
+          cp target/release/smooth.exe out/smooth.exe
+          cd out
+          rm -f SHA256SUMS.txt
+          sha256sum -t smooth.exe *Setup.exe *.nupkg > SHA256SUMS.txt
+          cd ..
+          cp notes.md out/notes.md
       - uses: actions/upload-artifact@v4
         with:
           name: release
@@ -63,12 +97,17 @@ jobs:
       - name: Attest build provenance
         uses: actions/attest@v4
         with:
-          subject-path: out/smooth.exe
-      # Running copies look for a file of this name, and compare it with the sum GitHub keeps.
-      - run: gh release create "$TAG" out/smooth.exe out/SHA256SUMS.txt --verify-tag --title "Smooth ${TAG#v}" --notes-file out/notes.md
+          subject-path: |
+            out/smooth.exe
+            out/*Setup.exe
+      - name: Create GitHub release
+        run: |
+          notes=out/notes.md
+          mv "$notes" ./notes.md
+          gh release create "$TAG" out/* --verify-tag --title "Smooth ${TAG#v}" --notes-file notes.md
       # The version is out by now, so a Discord that does not answer must not make this look like a failure.
       - name: Tell the Discord server
         continue-on-error: true
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
-        run: python3 .github/announce.py "$TAG" out/notes.md
+        run: python3 .github/announce.py "$TAG" notes.md

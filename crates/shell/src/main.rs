@@ -43,6 +43,16 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |i: usize| args.get(i).map_or("", |s| s.as_str());
     let first = arg(0);
+    // VelopackApp must run first so install/update/uninstall hooks exit before any UI starts.
+    let mut velo = velopack::VelopackApp::build();
+    #[cfg(target_os = "windows")]
+    {
+        velo = velo.on_before_uninstall_fast_callback(|_| install::cleanup_for_uninstall());
+    }
+    if matches!(first, "--render" | "--help" | "-h" | "/?" | "--version" | "--restore" | "--quit" | "--guard" | "--watch" | "--claude-statusline") {
+        velo = velo.set_auto_apply_on_startup(false);
+    }
+    velo.run();
     if matches!(first, "--render" | "--help" | "-h" | "/?" | "--version") {
         // A program without a console can still write to the one it was started from.
         let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
@@ -65,7 +75,6 @@ fn main() {
         }
         "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
         "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
-        "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
         "--restore" => taskbar::restore(),
         "--quit" => {
             // Come back only when it is gone, so that whatever follows can start a new one.
