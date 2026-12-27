@@ -47,12 +47,15 @@ pub fn top_bar_sections(st: &State, sh: &Shared, ctx: Ctx) -> Vec<(Island, Rect)
 }
 
 /// Place the floating app dock centered at the bottom edge. Fills in `ctx.apps`.
-pub fn dock_rect(st: &State, sh: &Shared, ctx: &mut Ctx) -> Rect {
+pub fn dock_rect(st: &State, sh: &Shared, ctx: &mut Ctx) -> Option<Rect> {
     let n = st.tasks_on(ctx.monitor).len();
     ctx.apps = fit_apps(n, bar::app_slot(st), bar::apps_pad(st), ctx.w - MARGIN * 2.0);
     let (w, h) = bar::size(st, sh, *ctx, Island::Apps);
+    if w <= 0.0 {
+        return None;
+    }
     let x = ((ctx.w - w) / 2.0).round().clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
-    rect(x, ctx.h - DOCK_MARGIN - h, w, h)
+    Some(rect(x, ctx.h - DOCK_MARGIN - h, w, h))
 }
 
 pub fn panel_edge(st: &State, w: &What) -> Edge {
@@ -82,7 +85,7 @@ pub fn islands_with_hold(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(
     let n = st.tasks_on(ctx.monitor).len();
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
-        let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
+        let (least, room) = (bar::apps_pad(st), ctx.w - MARGIN * 2.0 - others);
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
         if ctx.apps >= n.min(4) && room >= least {
             break;
@@ -95,6 +98,7 @@ pub fn islands_with_hold(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
+    items.retain(|i| i.kind != Island::Apps || i.w > 0.0);
     // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The rest stays in the middle.
     let corner = items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
     let mut placed = row(&items, ctx.w, GAP);
@@ -366,7 +370,7 @@ mod tests {
             assert!(r.x >= TOP_PAD && r.right() <= ctx.w - TOP_PAD);
         }
 
-        let dock = dock_rect(&st, &sh, &mut ctx);
+        let dock = dock_rect(&st, &sh, &mut ctx).unwrap();
         assert_eq!(dock.h, bar::DOCK_H);
         assert_eq!(dock.bottom(), ctx.h - DOCK_MARGIN);
         assert!((dock.x - (ctx.w - dock.right())).abs() <= 1.0);
@@ -382,5 +386,22 @@ mod tests {
         assert!(top_menu.y >= bar::H + 4.0);
         let dock_menu = at(&st, ctx, dock.cx(), dock.cy(), (200.0, 260.0));
         assert!(dock_menu.bottom() <= dock.y - 4.0);
+
+        // Hiding the Start button collapses empty Apps islands/docks and narrows non-empty ones.
+        st.cfg.bar.start_button = false;
+        assert_eq!(dock_rect(&st, &sh, &mut ctx), None);
+        st.cfg.bar.bar_mode = false;
+        assert!(!islands(&st, &sh, &mut ctx, None).iter().any(|(i, _)| *i == Island::Apps));
+
+        st.cfg.bar.bar_mode = true;
+        st.tasks.push(smooth_core::tasks::Task { id: "app".into(), windows: vec![1], pinned: true });
+        st.cfg.bar.start_button = true;
+        let with_start = dock_rect(&st, &sh, &mut ctx).unwrap();
+        st.cfg.bar.start_button = false;
+        let no_start = dock_rect(&st, &sh, &mut ctx).unwrap();
+        assert!(no_start.w < with_start.w);
+        assert_eq!((with_start.w - no_start.w).round(), (bar::app_slot(&st) + bar::DOCK_SEP).round());
+        assert_eq!(no_start.bottom(), ctx.h - DOCK_MARGIN);
+        assert!((no_start.x - (ctx.w - no_start.right())).abs() <= 1.0);
     }
 }

@@ -259,15 +259,36 @@ fn rows(l: &mut List, p: Page) {
             if !cfg.bar.bar_mode {
                 l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
             }
-            l.pick(
-                tr("Hide by itself"),
-                tr("Touch the screen edge to bring it back"),
-                picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
-            );
-            match cfg.bar.hide {
-                Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
-                Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
-                Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
+            if cfg.bar.bar_mode {
+                l.pick(
+                    tr("Hide top bar"),
+                    tr("Touch the top edge to bring it back"),
+                    picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
+                );
+                l.pick(
+                    tr("Hide dock"),
+                    tr("Touch the bottom edge to bring it back"),
+                    picks!(cfg.bar.dock_hide, bar.dock_hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
+                );
+                if cfg.bar.hide == Hide::Never || cfg.bar.dock_hide == Hide::Never {
+                    l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true);
+                }
+                if cfg.bar.hide == Hide::Covered || cfg.bar.dock_hide == Hide::Covered {
+                    l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume."));
+                } else if cfg.bar.hide == Hide::Always {
+                    l.note(tr("The pill still comes out for notifications, codes and the volume."));
+                }
+            } else {
+                l.pick(
+                    tr("Hide by itself"),
+                    tr("Touch the screen edge to bring it back"),
+                    picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
+                );
+                match cfg.bar.hide {
+                    Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
+                    Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
+                    Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
+                }
             }
             l.section(tr("Islands"));
             if !cfg.bar.bar_mode {
@@ -282,6 +303,7 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
             l.section(tr("Apps"));
+            l.toggle(tr("Show Start button"), tr("The Windows key still opens Start without it"), cfg.bar.start_button, |c| c.bar.start_button ^= true);
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
                 let size = cfg.bar.icon_size;

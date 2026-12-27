@@ -192,6 +192,7 @@ pub struct Bar {
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
     pub hide: Hide,
+    pub dock_hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
     /// App icon size in device-independent pixels.
@@ -199,6 +200,7 @@ pub struct Bar {
     pub magnify: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
+    pub start_button: bool,
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
@@ -369,11 +371,13 @@ impl Default for Bar {
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
             hide: Hide::Never,
+            dock_hide: Hide::Never,
             reserve_space: true,
             icon_size: 24.0,
             magnify: true,
             middle_click_closes: false,
             labels: true,
+            start_button: true,
             disk: DiskShows::Free,
             pins: None,
             hidden_apps: vec![],
@@ -589,13 +593,17 @@ mod tests {
     fn bar_mode_forces_top_bar_and_bottom_apps_dock() {
         let def = Config::default();
         assert!(!def.bar.bar_mode);
+        assert_eq!(def.bar.dock_hide, Hide::Never);
+        assert!(def.bar.start_button);
         assert_eq!((def.bar.bar_edge(), def.bar.apps_edge()), (Edge::Bottom, Edge::Bottom));
         assert_eq!(def.bar.island_edge(Island::Status), Edge::Bottom);
         assert_eq!(def.bar.island_edge(Island::Apps), Edge::Bottom);
 
-        let mut c = Config::parse("[bar]\nbar_mode = true\nedge = \"bottom\"\n");
+        let mut c = Config::parse("[bar]\nbar_mode = true\nedge = \"bottom\"\ndock_hide = \"covered\"\nstart_button = false\n");
         assert!(c.bar.bar_mode);
         assert_eq!(c.bar.edge, Edge::Top);
+        assert_eq!(c.bar.dock_hide, Hide::Covered);
+        assert!(!c.bar.start_button);
         assert_eq!((c.bar.bar_edge(), c.bar.apps_edge()), (Edge::Top, Edge::Bottom));
         assert_eq!(c.bar.island_edge(Island::Pill), Edge::Top);
         assert_eq!(c.bar.island_edge(Island::Status), Edge::Top);

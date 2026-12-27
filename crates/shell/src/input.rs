@@ -86,17 +86,25 @@ impl App {
     fn at_the_edge(&mut self, n: usize) {
         // What is full screen has the edge to itself: a video has buttons there, and in a game the
         // pointer goes anywhere without being seen.
-        if self.screens[n].side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
-            return;
-        }
-        // While the bar is away, a panel in the middle of the screen hears the pointer too.
-        if !self.at_edge(&self.screens[n]) {
+        if self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
             return;
         }
         let s = &self.screens[n];
-        let bottom = if self.st.cfg.bar.bar_mode { (self.last.1 - s.m.y) > s.m.h / 2 } else { self.st.cfg.bar.edge == Edge::Bottom };
+        let edge = if self.st.cfg.bar.bar_mode {
+            if s.side != Side::Here && self.at_edge_on(s, Edge::Top) {
+                Edge::Top
+            } else if s.dock_side != Side::Here && s.has_dock() && self.at_edge_on(s, Edge::Bottom) {
+                Edge::Bottom
+            } else {
+                return;
+            }
+        } else if s.side != Side::Here && self.at_edge_on(s, self.st.cfg.bar.edge) {
+            self.st.cfg.bar.edge
+        } else {
+            return;
+        };
         let x = s.point(self.last.0 - s.m.x, 0).0;
-        self.screens[n].touched(self.motion, x, bottom);
+        self.screens[n].touched(&self.st, self.motion, x, edge == Edge::Bottom);
         self.after(Tick::Reveal, 30);
     }
     fn moved(&mut self, h: isize, sx: i32, sy: i32) {
@@ -269,7 +277,8 @@ impl App {
     fn previews(&mut self, hit: Option<(isize, Slot, Option<Place>)>, spot: Option<(Act, Option<String>)>) {
         self.hide_tip();
         // Whoever has just called the bar is still looking for something, not pointing at it.
-        let calling = self.revealed.is_some() && self.screens.iter().any(|s| self.at_edge(s));
+        let calling = self.revealed.is_some() && self.screens.iter().any(|s| self.at_edge_on(s, self.st.cfg.bar.bar_edge()))
+            || self.revealed_dock.is_some() && self.screens.iter().any(|s| self.at_edge_on(s, Edge::Bottom));
         let rest = if calling { 1000 } else { 450 };
         let windows = match &spot {
             Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),

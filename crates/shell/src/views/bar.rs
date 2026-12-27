@@ -34,9 +34,9 @@ pub fn app_slot(st: &State) -> f32 {
 
 pub fn apps_pad(st: &State) -> f32 {
     if st.cfg.bar.bar_mode {
-        16.0 + app_slot(st) + DOCK_SEP
+        16.0 + if st.cfg.bar.start_button { app_slot(st) + DOCK_SEP } else { 0.0 }
     } else {
-        10.0 + SLOT
+        10.0 + if st.cfg.bar.start_button { SLOT } else { 0.0 }
     }
 }
 
@@ -507,17 +507,22 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let pad = if dock { 8.0 } else { 5.0 };
     let glow = if dock { 12.0 } else { 11.0 };
     let tasks = st.tasks_on(ctx.monitor);
+    if !st.cfg.bar.start_button && tasks.is_empty() {
+        return;
+    }
     f.gap(pad);
-    f.add(slot, |ui, r| {
-        let a = if dock { r.center(slot - 4.0, h - 8.0) } else { r.center(36.0, 32.0) };
-        let sr = if dock { rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 2.0, icon, icon) } else { a.center(icon, icon) };
-        ui.out.sprites.push(Sprite { key: START.into(), r: sr, draw: Drawn::Mark, magnify: true });
-        let s = ui.spot(a, tr("Start"), glow, Act::Toggle(What::Start));
-        s.alt = Act::Open(What::Menu(Menu::Power));
-        s.pic = Some(START.into());
-    });
-    if dock && !tasks.is_empty() {
-        f.add(DOCK_SEP, |ui, r| ui.p.fill(rect(r.cx() - 0.5, r.cy() - (icon * 0.5).max(10.0), 1.0, icon.max(20.0)), 0.5, c.line));
+    if st.cfg.bar.start_button {
+        f.add(slot, |ui, r| {
+            let a = if dock { r.center(slot - 4.0, h - 8.0) } else { r.center(36.0, 32.0) };
+            let sr = if dock { rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 2.0, icon, icon) } else { a.center(icon, icon) };
+            ui.out.sprites.push(Sprite { key: START.into(), r: sr, draw: Drawn::Mark, magnify: true });
+            let s = ui.spot(a, tr("Start"), glow, Act::Toggle(What::Start));
+            s.alt = Act::Open(What::Menu(Menu::Power));
+            s.pic = Some(START.into());
+        });
+        if dock && !tasks.is_empty() {
+            f.add(DOCK_SEP, |ui, r| ui.p.fill(rect(r.cx() - 0.5, r.cy() - (icon * 0.5).max(10.0), 1.0, icon.max(20.0)), 0.5, c.line));
+        }
     }
     let n = tasks.len().min(ctx.apps);
     let dy = if dock { 2.5 } else { 1.0 };

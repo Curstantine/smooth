@@ -321,9 +321,11 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
         let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let whole = list.is_empty();
         let parts: Vec<(What, Rect)> = if whole && st.cfg.bar.bar_mode {
-            let top = (What::TopBar, layout::top_bar_rect(ctx));
-            let dock = (What::Island(Island::Apps), layout::dock_rect(&st, sh, &mut ctx));
-            vec![top, dock]
+            let mut parts = vec![(What::TopBar, layout::top_bar_rect(ctx))];
+            if let Some(dock) = layout::dock_rect(&st, sh, &mut ctx) {
+                parts.push((What::Island(Island::Apps), dock));
+            }
+            parts
         } else if whole {
             layout::islands(&st, sh, &mut ctx, None).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
         } else {
@@ -405,12 +407,16 @@ fn agent(title: &str, phase: Phase) -> Agent {
 }
 
 fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
-    for i in (1..=14).rev() {
-        let g = i as f32 * 1.6;
-        p.fill(rect(r.x - g, r.y - g + 5.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(if st.pal.dark { 0.018 } else { 0.007 }));
+    if radius > 0.0 {
+        for i in (1..=14).rev() {
+            let g = i as f32 * 1.6;
+            p.fill(rect(r.x - g, r.y - g + 5.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(if st.pal.dark { 0.018 } else { 0.007 }));
+        }
     }
     p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
-    p.stroke(r, radius, 1.0, st.pal.rim);
+    if radius > 0.0 {
+        p.stroke(r, radius, 1.0, st.pal.rim);
+    }
 }
 
 /// One view the way the compositor would show it.
@@ -479,9 +485,11 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         match list.first() {
             None if st.cfg.bar.bar_mode => {
                 let mut ctx = Ctx { apps: ctx.apps, monitor: ctx.monitor, w, h };
-                let top = (What::TopBar, layout::top_bar_rect(ctx));
-                let dock = (What::Island(Island::Apps), layout::dock_rect(st, sh, &mut ctx));
-                for (what, r) in [top, dock] {
+                let mut parts = vec![(What::TopBar, layout::top_bar_rect(ctx))];
+                if let Some(dock) = layout::dock_rect(st, sh, &mut ctx) {
+                    parts.push((What::Island(Island::Apps), dock));
+                }
+                for (what, r) in parts {
                     glass(p, st, r, views::radius(st, &what, r.h));
                     view(p, st, ctx, &what, r);
                 }

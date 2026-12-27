@@ -194,6 +194,11 @@ impl Glass {
         self.frost.replace(Some(v));
         Ok(())
     }
+    /// No border rim or drop shadow, for a bar that sits flush against the screen edge.
+    pub fn flat(&self) -> Result<()> {
+        self.rim.SetIsVisible(false)?;
+        self.shadow.SetIsVisible(false)
+    }
     /// A formula in which `g` is the shape.
     fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
         let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(e)?;
