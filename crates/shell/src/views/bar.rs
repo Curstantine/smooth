@@ -608,7 +608,7 @@ pub fn music_color(st: &State) -> Color {
 /// Where the picture of a screenshot sits in the pill of height `h`.
 pub fn shot_place_in(st: &State, h: f32) -> Option<Rect> {
     let p = st.stash.get(st.shot?.id)?.picture?;
-    let sh = if h <= H + 1.0 { 30.0 } else { SHOT_H };
+    let sh = if h <= H + 1.0 { 26.0 } else { SHOT_H };
     let w = (sh * p.w as f32 / p.h.max(1) as f32).clamp(sh, 64.0).round();
     Some(rect(SHOT_GAP, (h - sh) / 2.0, w, sh))
 }
@@ -644,7 +644,7 @@ fn pill(f: &mut Flow, st: &State) {
                 if n > 1 {
                     return ui.text(&title, r, 13.0, 600, if waits { c.warn } else { c.text });
                 }
-                let top = ((r.h - 33.0) / 2.0).round();
+                let top = ((r.h - 33.0) / 2.0).floor();
                 ui.text(&title, rect(r.x, top, r.w, 18.0), 13.0, 600, c.text);
                 ui.text(doing(a.phase), rect(r.x, top + 17.0, r.w, 16.0), 11.5, 400, if waits { c.warn } else { c.dim });
             });
@@ -652,34 +652,38 @@ fn pill(f: &mut Flow, st: &State) {
         }
         Pill::Media => {
             let Some(t) = &st.track else { return };
-            f.gap(8.0);
-            f.add(30.0, |ui, r| {
-                let r = r.center(30.0, 30.0);
+            let compact = f.h <= H + 1.0;
+            let (pad, cover, radius) = if compact { (7.0, 26.0, 7.0) } else { (8.0, 30.0, 9.0) };
+            f.gap(pad);
+            f.add(cover, |ui, r| {
+                let r = r.center(cover, cover);
                 match &st.cover {
-                    Some(k) => ui.p.image(&k.1, r, 9.0, 1.0),
+                    Some(k) => ui.p.image(&k.1, r, radius, 1.0),
                     None => ui.picture(&IconRef::App(t.app.clone()), r),
                 }
             });
-            f.gap(10.0);
-            let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
+            f.gap(if compact { 9.0 } else { 10.0 });
+            let (ts, asz) = if compact { (12.5, 11.0) } else { (13.0, 11.5) };
+            let w = f.sh.measure(&t.title, ts, 600, None).0.max(f.sh.measure(&t.artist, asz, 400, None).0).ceil() + 2.0;
             let shown = w.clamp(60.0, 210.0);
             f.add(shown, |ui, r| {
-                let full = ui.p.measure(&t.title, 13.0, 600);
-                let top = ((r.h - 33.0) / 2.0).round();
-                let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, top, r.w, 18.0), Some(rect(r.x, top + 17.0, r.w, 16.0))) };
-                let style = Ui::style(13.0, 600, c.text, Align::Left);
+                let full = ui.p.measure(&t.title, ts, 600);
+                let (top, step) = if compact { (3.0, 16.0) } else { (((r.h - 33.0) / 2.0).floor(), 17.0) };
+                let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, top, r.w, 18.0), Some(rect(r.x, top + step, r.w, 16.0))) };
+                let style = Ui::style(ts, 600, c.text, Align::Left);
                 if full > r.w && st.cfg.look.marquee && st.look.animations {
                     ui.out.marquee = Some((title, t.title.clone(), style));
                 } else {
                     ui.p.text(&t.title, title, style);
                 }
                 if let Some(a) = artist {
-                    ui.text(&t.artist, a, 11.5, 400, c.dim);
+                    ui.text(&t.artist, a, asz, 400, c.dim);
                 }
             });
-            f.gap(14.0);
-            f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
-            f.gap(16.0);
+            f.gap(if compact { 12.0 } else { 14.0 });
+            let (ww, wh) = if compact { (24.0, 18.0) } else { (26.0, 20.0) };
+            f.add(ww, |ui, r| ui.out.wave = Some((r.center(ww, wh), music_color(st))));
+            f.gap(if compact { 12.0 } else { 16.0 });
         }
         Pill::Timer => {
             let Some(t) = &st.timer else { return };
@@ -773,7 +777,7 @@ fn pill(f: &mut Flow, st: &State) {
             let (title, sub) = (tr("Screenshot"), tr("Drag it anywhere"));
             let w = f.sh.measure(title, 13.0, 600, None).0.max(f.sh.measure(sub, 11.5, 400, None).0).ceil() + 2.0;
             f.add(w, |ui, r| {
-                let top = ((r.h - 33.0) / 2.0).round();
+                let top = ((r.h - 33.0) / 2.0).floor();
                 ui.text(title, rect(r.x, top, r.w, 18.0), 13.0, 600, c.text);
                 ui.text(sub, rect(r.x, top + 17.0, r.w, 16.0), 11.5, 400, c.dim);
             });
