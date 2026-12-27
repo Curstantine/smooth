@@ -1652,10 +1652,22 @@ impl App {
         let (x, y) = self.pointer();
         (util::monitor_at(x, y) == s.m.id).then(|| s.point(x - s.m.x, 0).0)
     }
+    fn over_dock_x(&self, s: &Overlay, pad: f32) -> bool {
+        let Some((l, r)) = s.dock_span() else { return false };
+        let (x, _) = self.pointer();
+        let pad = (pad * s.scale).round() as i32;
+        x >= s.m.x + l - pad && x <= s.m.x + r + pad
+    }
     pub fn at_edge_on(&self, s: &Overlay, edge: Edge) -> bool {
+        if self.st.cfg.bar.bar_mode && edge == Edge::Bottom && !self.over_dock_x(s, 0.0) {
+            return false;
+        }
         self.edge_depth(s, edge).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
     }
     fn near_edge(&self, s: &Overlay, edge: Edge) -> bool {
+        if self.st.cfg.bar.bar_mode && edge == Edge::Bottom && !self.over_dock_x(s, 16.0) {
+            return false;
+        }
         let reach = if self.st.cfg.bar.bar_mode && edge == Edge::Bottom { 90.0 } else { 80.0 };
         self.edge_depth(s, edge).is_some_and(|d| (d as f32) < reach * s.scale)
     }

@@ -410,6 +410,10 @@ impl Overlay {
             }
         }
     }
+    /// Horizontal pixel span `[left, right]` of the bottom dock relative to this monitor, if present.
+    pub fn dock_span(&self) -> Option<(i32, i32)> {
+        span_px(self.island(Island::Apps)?, self.scale, self.m.w)
+    }
     pub fn forget_strip(&mut self) {
         self.strip = None;
         self.dock_strip = None;
@@ -755,8 +759,10 @@ impl Overlay {
                 if self.side != Side::Here {
                     v.push((0, 0, self.m.w, strip, 0));
                 }
-                if self.dock_side != Side::Here && self.has_dock() {
-                    v.push((0, self.m.h - strip, self.m.w, self.m.h, 0));
+                if self.dock_side != Side::Here {
+                    if let Some((l, r)) = self.dock_span() {
+                        v.push((l, self.m.h - strip, r, self.m.h, 0));
+                    }
                 }
             } else if self.side != Side::Here {
                 let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
@@ -1159,6 +1165,12 @@ impl Drop for Overlay {
     }
 }
 
+fn span_px(r: Rect, scale: f32, screen_w: i32) -> Option<(i32, i32)> {
+    let l = (r.x * scale).round().clamp(0.0, screen_w as f32) as i32;
+    let ri = (r.right() * scale).round().clamp(l as f32, screen_w as f32) as i32;
+    (ri > l).then_some((l, ri))
+}
+
 #[derive(Debug, PartialEq)]
 enum ThumbPlan {
     Clear,
@@ -1234,5 +1246,11 @@ mod tests {
         assert!(!Side::Pill.shows_key(BarKey::TopBar));
         assert!(Side::Pill.shows_key(BarKey::Island(Island::Pill)));
         assert!(!Side::Pill.shows_key(BarKey::Island(Island::Apps)));
+    }
+    #[test]
+    fn dock_reveal_span_matches_dock_bounds() {
+        assert_eq!(span_px(rect(400.0, 1022.0, 320.0, 52.0), 1.5, 2880), Some((600, 1080)));
+        assert_eq!(span_px(rect(-10.0, 1022.0, 2000.0, 52.0), 1.0, 1920), Some((0, 1920)));
+        assert_eq!(span_px(rect(500.0, 1022.0, 0.0, 52.0), 1.0, 1920), None);
     }
 }
