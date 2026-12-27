@@ -67,6 +67,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
+        What::TopBar => tr("Bar").into(),
     }
 }
 
@@ -74,6 +75,7 @@ pub fn topics(w: &What) -> u32 {
     use smooth_core::config::Island as I;
     use topic::*;
     match w {
+        What::TopBar => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS | NET | POWER | WEATHER | PRIVACY | TRAY | STATS | LIMITS | GITHUB | SCREEN | WALL | VIEW,
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
         What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
         What::Island(I::Tray) => TRAY | ICONS,
@@ -135,6 +137,7 @@ pub fn change(old: &Key, new: &Key) -> Change {
 pub fn key(st: &State, w: &What) -> Key {
     use smooth_core::config::Island as I;
     let (shell, content) = match w {
+        What::TopBar => ("topbar".into(), String::new()),
         What::Island(I::Pill) => (
             match st.pill() {
                 Pill::Media => format!("m{}", st.track.as_ref().map_or("", |t| t.title.as_str())),
@@ -159,6 +162,7 @@ pub fn key(st: &State, w: &What) -> Key {
 /// Size in units of the interface, before scaling.
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
+        What::TopBar => (ctx.w, bar::H),
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Home => home::size(st, ctx),
         What::Calendar => home::calendar_size(st, ctx),
@@ -188,8 +192,11 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 }
 
 /// Corner radius of the glass.
-pub fn radius(w: &What, h: f32) -> f32 {
+pub fn radius(st: &State, w: &What, h: f32) -> f32 {
+    use smooth_core::config::Island as I;
     match w {
+        What::TopBar => 0.0,
+        What::Island(I::Apps) if st.cfg.bar.bar_mode => 18.0,
         What::Island(_) => (h / 2.0).min(24.0),
         What::Menu(_) => 18.0,
         What::Carried(_) => 15.0,
@@ -201,6 +208,7 @@ pub fn radius(w: &What, h: f32) -> f32 {
 
 pub fn draw(ui: &mut Ui, w: &What) {
     match w {
+        What::TopBar => bar::draw_top_bar(ui),
         What::Island(i) => bar::draw(ui, *i),
         What::Home => home::draw(ui),
         What::Calendar => home::calendar_draw(ui),

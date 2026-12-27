@@ -1,17 +1,70 @@
 //! Where the islands of one screen go.
-use crate::state::State;
+use crate::state::{State, What};
 use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
-use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
+use smooth_core::layout::{fit_apps, grow, row, top_bar, top_bar_fits, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
 pub const GAP: f32 = 8.0;
 pub const MARGIN: f32 = 4.0;
+pub const DOCK_MARGIN: f32 = 6.0;
+pub const TOP_PAD: f32 = 4.0;
+pub const TOP_GAP: f32 = 2.0;
+pub const TOP_SECTION_GAP: f32 = 8.0;
 /// The strip kept free for the bar.
 pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
+pub const TOP_STRIP: f32 = bar::H;
+pub const DOCK_STRIP: f32 = bar::DOCK_H + DOCK_MARGIN * 2.0 - 4.0;
+
+pub fn top_bar_rect(ctx: Ctx) -> Rect {
+    rect(0.0, 0.0, ctx.w, bar::H)
+}
+
+/// Lay out the non-app sections inside the full-width top bar.
+pub fn top_bar_sections(st: &State, sh: &Shared, ctx: Ctx) -> Vec<(Island, Rect)> {
+    let order = &st.cfg.bar.order;
+    let measure = |kind: Island| Item { kind, w: bar::size_at_height(st, sh, ctx, kind, bar::H).0 };
+    let mut left: Vec<_> = order.iter().copied().filter(|i| !matches!(i, Island::Apps | Island::Pill | Island::Ai | Island::Tray | Island::Status | Island::ShowDesktop)).map(measure).collect();
+    let center = order.contains(&Island::Pill).then(|| measure(Island::Pill));
+    let mut right: Vec<_> =
+        [Island::Ai, Island::Tray, Island::Status, Island::ShowDesktop].into_iter().filter(|i| order.contains(i)).map(measure).filter(|i| i.kind != Island::Tray || i.w > 0.0).collect();
+    while !top_bar_fits(&left, center, &right, ctx.w, TOP_PAD, TOP_GAP, TOP_SECTION_GAP) {
+        if let Some(idx) = left.iter().rposition(|i| !i.kind.fixed()) {
+            left.remove(idx);
+            continue;
+        }
+        let drop = [Island::ShowDesktop, Island::Ai, Island::Tray].into_iter().find_map(|kind| right.iter().position(|i| i.kind == kind && !i.kind.fixed()));
+        if let Some(idx) = drop {
+            right.remove(idx);
+        } else {
+            break;
+        }
+    }
+    top_bar(&left, center, &right, ctx.w, TOP_PAD, TOP_GAP, TOP_SECTION_GAP).into_iter().map(|p| (p.kind, rect(p.x, 0.0, p.w, bar::H))).collect()
+}
+
+/// Place the floating app dock centered at the bottom edge. Fills in `ctx.apps`.
+pub fn dock_rect(st: &State, sh: &Shared, ctx: &mut Ctx) -> Rect {
+    let n = st.tasks_on(ctx.monitor).len();
+    ctx.apps = fit_apps(n, bar::app_slot(st), bar::apps_pad(st), ctx.w - MARGIN * 2.0);
+    let (w, h) = bar::size(st, sh, *ctx, Island::Apps);
+    let x = ((ctx.w - w) / 2.0).round().clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
+    rect(x, ctx.h - DOCK_MARGIN - h, w, h)
+}
+
+pub fn panel_edge(st: &State, w: &What) -> Edge {
+    if !st.cfg.bar.bar_mode {
+        st.cfg.bar.edge
+    } else {
+        match w {
+            What::Start | What::Windows(_) | What::Widget(Island::Apps) => Edge::Bottom,
+            _ => Edge::Top,
+        }
+    }
+}
 
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
@@ -81,25 +134,67 @@ pub fn islands_with_hold(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(
 }
 
 /// Keep the whole row clear, even when a notification makes the pill taller.
-pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
+#[cfg(test)]
+fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
+    popover_on(st, ctx, from, size, st.cfg.bar.bar_edge())
+}
+
+pub fn popover_on(st: &State, ctx: Ctx, from: Rect, size: (f32, f32), edge: Edge) -> Rect {
+    if st.cfg.bar.bar_mode {
+        let top_clear = bar::H + 8.0;
+        let bottom_clear = DOCK_MARGIN + bar::DOCK_H + if st.cfg.bar.magnify { 16.0 } else { 10.0 };
+        let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
+        let h = size.1.min((ctx.h - top_clear - bottom_clear).max(1.0));
+        let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
+        let y = if edge == Edge::Bottom { ctx.h - bottom_clear - h } else { top_clear };
+        return rect(x, y, w, h);
+    }
     let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
     let inset = MARGIN + bar::pill_height(st) + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
-    let y = if st.cfg.bar.edge == Edge::Bottom { ctx.h - inset - h } else { inset };
+    let y = if edge == Edge::Bottom { ctx.h - inset - h } else { inset };
     rect(x, y, w, h)
 }
 
 /// A panel of size `s` that floats next to `from`, away from the edge.
 pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect {
+    above_edge(st, ctx, from, s, gap, st.cfg.bar.bar_edge())
+}
+
+pub fn above_edge(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32, edge: Edge) -> Rect {
     let x = (from.cx() - s.0 / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));
-    let bottom = ctx.h - MARGIN - bar::PILL_H;
-    let y = if st.cfg.bar.edge == Edge::Bottom { from.y.min(bottom + 3.0) - gap - s.1 } else { from.bottom().max(MARGIN + bar::PILL_H - 3.0) + gap };
+    let y = if st.cfg.bar.bar_mode {
+        let dock_top = ctx.h - DOCK_MARGIN - bar::DOCK_H;
+        if edge == Edge::Bottom {
+            from.y.min(dock_top) - gap - s.1
+        } else {
+            from.bottom().max(bar::H) + gap
+        }
+    } else {
+        let bottom = ctx.h - MARGIN - bar::PILL_H;
+        if edge == Edge::Bottom {
+            from.y.min(bottom + 3.0) - gap - s.1
+        } else {
+            from.bottom().max(MARGIN + bar::PILL_H - 3.0) + gap
+        }
+    };
     rect(x, y.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
 }
 /// A menu at a point: beside the pointer, or next to the bar, never off the screen.
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
+    if st.cfg.bar.bar_mode {
+        if y <= bar::H + 4.0 {
+            return above_edge(st, ctx, rect(x, bar::H, 0.0, 0.0), s, 4.0, Edge::Top);
+        }
+        let dock_top = ctx.h - DOCK_MARGIN - bar::DOCK_H;
+        if y >= dock_top - 4.0 {
+            return above_edge(st, ctx, rect(x, dock_top, 0.0, 0.0), s, 4.0, Edge::Bottom);
+        }
+        let top = if y + s.1 > ctx.h - MARGIN { y - s.1 } else { y };
+        return rect(x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), top.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1);
+    }
     let bottom = st.cfg.bar.edge == Edge::Bottom;
     if if bottom { y > ctx.h - STRIP } else { y < STRIP } {
         return above(st, ctx, rect(x, if bottom { ctx.h - STRIP } else { STRIP }, 0.0, 0.0), s, 4.0);
@@ -252,5 +347,40 @@ mod tests {
             let r = at(&st, ctx, x, 767.0, (200.0, 300.0));
             assert!(r.x >= MARGIN && r.right() <= ctx.w - MARGIN && r.bottom() <= ctx.h);
         }
+    }
+    #[test]
+    fn bar_mode_places_sections_on_top_and_dock_at_bottom() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.bar_mode = true;
+        st.cfg.bar.edge = Edge::Top;
+        let sections = top_bar_sections(&st, &sh, ctx);
+        assert!(sections.iter().all(|(i, _)| *i != Island::Apps));
+        assert!(sections.iter().any(|(i, _)| *i == Island::Pill));
+        assert!(sections.iter().any(|(i, _)| *i == Island::Status));
+        for pair in sections.windows(2) {
+            assert!(pair[0].1.right() <= pair[1].1.x, "{:?} overlaps {:?}", pair[0], pair[1]);
+        }
+        for (_, r) in &sections {
+            assert_eq!((r.y, r.h), (0.0, bar::H));
+            assert!(r.x >= TOP_PAD && r.right() <= ctx.w - TOP_PAD);
+        }
+
+        let dock = dock_rect(&st, &sh, &mut ctx);
+        assert_eq!(dock.h, bar::DOCK_H);
+        assert_eq!(dock.bottom(), ctx.h - DOCK_MARGIN);
+        assert!((dock.x - (ctx.w - dock.right())).abs() <= 1.0);
+
+        let top_pop = popover_on(&st, ctx, rect(900.0, 0.0, 120.0, bar::H), (456.0, 1200.0), Edge::Top);
+        assert!(top_pop.y >= bar::H + 8.0);
+        assert!(top_pop.bottom() <= dock.y - 10.0);
+        let bot_pop = popover_on(&st, ctx, dock, (640.0, 1200.0), Edge::Bottom);
+        assert!(bot_pop.y >= bar::H + 8.0);
+        assert!(bot_pop.bottom() <= dock.y - 10.0);
+
+        let top_menu = at(&st, ctx, 50.0, 12.0, (200.0, 260.0));
+        assert!(top_menu.y >= bar::H + 4.0);
+        let dock_menu = at(&st, ctx, dock.cx(), dock.cy(), (200.0, 260.0));
+        assert!(dock_menu.bottom() <= dock.y - 4.0);
     }
 }

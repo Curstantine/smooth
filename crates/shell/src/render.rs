@@ -88,6 +88,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "bar-mode" => {
+            st.cfg.bar.bar_mode = true;
+            st.cfg.bar.edge = smooth_core::config::Edge::Top;
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "month" => {
             st.month = true;
@@ -315,7 +320,11 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
         }
         let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let whole = list.is_empty();
-        let parts: Vec<(What, Rect)> = if whole {
+        let parts: Vec<(What, Rect)> = if whole && st.cfg.bar.bar_mode {
+            let top = (What::TopBar, layout::top_bar_rect(ctx));
+            let dock = (What::Island(Island::Apps), layout::dock_rect(&st, sh, &mut ctx));
+            vec![top, dock]
+        } else if whole {
             layout::islands(&st, sh, &mut ctx, None).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
         } else {
             let s = views::size(&st, sh, ctx, &list[0]);
@@ -323,6 +332,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
         };
         for (what, r) in parts {
             let key = match &what {
+                What::TopBar if whole => format!("{full}/topbar"),
                 What::Island(i) if whole => format!("{full}/{}", format!("{i:?}").to_lowercase()),
                 _ => full.to_string(),
             };
@@ -358,7 +368,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 sprites.push(serde_json::json!({ "key": s.key, "at": four(s.r), "file": name }));
             }
             let view = serde_json::json!({
-                "file": file(""), "at": four(r), "radius": views::radius(&what, r.h), "sprites": sprites,
+                "file": file(""), "at": four(r), "radius": views::radius(&st, &what, r.h), "sprites": sprites,
                 "ring": out.ring.map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
                 "wave": out.wave.map(|(r, c)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
                 "caret": out.caret.map(four),
@@ -453,6 +463,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
+        None if st.cfg.bar.bar_mode => (1920.0, 1080.0),
         None => (1920.0, 130.0),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);
@@ -466,18 +477,27 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
             None => p.fill_gradient(p.area(), 0.0, &[(0.0, rgb(0x3a4a7a)), (1.0, rgb(0xb0688c))], true),
         }
         match list.first() {
+            None if st.cfg.bar.bar_mode => {
+                let mut ctx = Ctx { apps: ctx.apps, monitor: ctx.monitor, w, h };
+                let top = (What::TopBar, layout::top_bar_rect(ctx));
+                let dock = (What::Island(Island::Apps), layout::dock_rect(st, sh, &mut ctx));
+                for (what, r) in [top, dock] {
+                    glass(p, st, r, views::radius(st, &what, r.h));
+                    view(p, st, ctx, &what, r);
+                }
+            }
             None => {
                 let all = layout::islands(st, sh, &mut ctx, None);
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r.h));
+                    glass(p, st, r, views::radius(st, &what, r.h));
                     view(p, st, ctx, &what, r);
                 }
             }
             Some(x) => {
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
-                glass(p, st, r, views::radius(x, r.h));
+                glass(p, st, r, views::radius(st, x, r.h));
                 view(p, st, ctx, x, r);
             }
         }

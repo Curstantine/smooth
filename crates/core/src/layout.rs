@@ -112,6 +112,56 @@ pub fn input_bounds(boxes: &[(i32, i32, i32, i32, i32)], w: i32, h: i32) -> (i32
     }
 }
 
+fn zone_width<K: Copy>(items: &[Item<K>], gap: f32) -> f32 {
+    if items.is_empty() {
+        0.0
+    } else {
+        items.iter().map(|i| i.w).sum::<f32>() + gap * items.len().saturating_sub(1) as f32
+    }
+}
+
+/// Whether three zones (left, optional center, right) fit within `width` with padding and gaps.
+pub fn top_bar_fits<K: Copy>(left: &[Item<K>], center: Option<Item<K>>, right: &[Item<K>], width: f32, pad: f32, gap: f32, section_gap: f32) -> bool {
+    let left_w = zone_width(left, gap);
+    let right_w = zone_width(right, gap);
+    let center_w = center.map_or(0.0, |c| c.w);
+    let zones = (!left.is_empty() as usize) + (center.is_some() as usize) + (!right.is_empty() as usize);
+    let zone_gaps = section_gap * zones.saturating_sub(1) as f32;
+    2.0 * pad + left_w + center_w + right_w + zone_gaps <= width
+}
+
+/// Places left, optional center, and right items across a full-width top bar without overlap when space permits.
+pub fn top_bar<K: Copy>(left: &[Item<K>], center: Option<Item<K>>, right: &[Item<K>], width: f32, pad: f32, gap: f32, section_gap: f32) -> Vec<Placed<K>> {
+    let mut out = Vec::with_capacity(left.len() + center.is_some() as usize + right.len());
+    let mut x = pad;
+    for (idx, item) in left.iter().enumerate() {
+        if idx > 0 {
+            x += gap;
+        }
+        out.push(Placed { kind: item.kind, x, w: item.w });
+        x += item.w;
+    }
+    let left_end = if left.is_empty() { pad } else { x };
+    let right_total = zone_width(right, gap);
+    let right_start = (width - pad - right_total).max(pad);
+    if let Some(c) = center {
+        let ideal = ((width - c.w) / 2.0).round();
+        let min_x = if left.is_empty() { pad } else { left_end + section_gap };
+        let max_x = (if right.is_empty() { width - pad } else { right_start - section_gap }) - c.w;
+        let cx = if min_x <= max_x { ideal.clamp(min_x, max_x).round() } else { ideal.clamp(pad, (width - pad - c.w).max(pad)).round() };
+        out.push(Placed { kind: c.kind, x: cx, w: c.w });
+    }
+    let mut rx = right_start;
+    for (idx, item) in right.iter().enumerate() {
+        if idx > 0 {
+            rx += gap;
+        }
+        out.push(Placed { kind: item.kind, x: rx, w: item.w });
+        rx += item.w;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,5 +232,35 @@ mod tests {
         assert_eq!(b, (400, 420, 1120, 660));
         assert!(b.2 < 1920 && b.3 < 1080);
         assert_eq!(input_bounds(&[(-40, 1030, 2000, 1120, 18)], 1920, 1080), (0, 1030, 1920, 50));
+    }
+    #[test]
+    fn top_bar_centers_and_clamps_without_overlap() {
+        let left = [it('a', 100.0), it('b', 80.0)];
+        let center = Some(it('p', 200.0));
+        let right = [it('s', 150.0)];
+        assert!(top_bar_fits(&left, center, &right, 1000.0, 4.0, 2.0, 8.0));
+        let p = top_bar(&left, center, &right, 1000.0, 4.0, 2.0, 8.0);
+        assert_eq!(p, vec![Placed { kind: 'a', x: 4.0, w: 100.0 }, Placed { kind: 'b', x: 106.0, w: 80.0 }, Placed { kind: 'p', x: 400.0, w: 200.0 }, Placed { kind: 's', x: 846.0, w: 150.0 }]);
+
+        // Heavy left side pushes center right while keeping section_gap.
+        let wide_left = [it('a', 450.0)];
+        assert!(top_bar_fits(&wide_left, center, &right, 1000.0, 4.0, 2.0, 8.0));
+        let p = top_bar(&wide_left, center, &right, 1000.0, 4.0, 2.0, 8.0);
+        assert_eq!(p[0], Placed { kind: 'a', x: 4.0, w: 450.0 });
+        assert_eq!(p[1], Placed { kind: 'p', x: 462.0, w: 200.0 });
+        assert_eq!(p[2], Placed { kind: 's', x: 846.0, w: 150.0 });
+
+        // Heavy right side pushes center left while keeping section_gap.
+        let wide_right = [it('s', 450.0)];
+        let p = top_bar(&[it('a', 80.0)], center, &wide_right, 1000.0, 4.0, 2.0, 8.0);
+        assert_eq!(p[1], Placed { kind: 'p', x: 338.0, w: 200.0 });
+        assert_eq!(p[2], Placed { kind: 's', x: 546.0, w: 450.0 });
+
+        // Empty zones: center alone, left+right without center, and overflow check.
+        assert_eq!(top_bar(&[], center, &[], 1000.0, 4.0, 2.0, 8.0), vec![Placed { kind: 'p', x: 400.0, w: 200.0 }]);
+        assert!(top_bar_fits(&[it('a', 490.0)], None, &[it('s', 494.0)], 1000.0, 4.0, 2.0, 8.0));
+        assert!(!top_bar_fits(&[it('a', 491.0)], None, &[it('s', 494.0)], 1000.0, 4.0, 2.0, 8.0));
+        let p = top_bar(&[it('a', 100.0)], None, &[it('s', 120.0)], 1000.0, 4.0, 2.0, 8.0);
+        assert_eq!(p, vec![Placed { kind: 'a', x: 4.0, w: 100.0 }, Placed { kind: 's', x: 876.0, w: 120.0 }]);
     }
 }

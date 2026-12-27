@@ -184,6 +184,7 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    pub bar_mode: bool,
     pub order: Vec<Island>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
@@ -225,6 +226,28 @@ impl Bar {
 impl Bar {
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
+
+    pub fn bar_edge(&self) -> Edge {
+        if self.bar_mode {
+            Edge::Top
+        } else {
+            self.edge
+        }
+    }
+    pub fn apps_edge(&self) -> Edge {
+        if self.bar_mode {
+            Edge::Bottom
+        } else {
+            self.edge
+        }
+    }
+    pub fn island_edge(&self, i: Island) -> Edge {
+        if i == Island::Apps {
+            self.apps_edge()
+        } else {
+            self.bar_edge()
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -340,6 +363,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
+            bar_mode: false,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
@@ -462,6 +486,9 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        if self.bar.bar_mode {
+            self.bar.edge = Edge::Top;
+        }
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
@@ -557,5 +584,27 @@ mod tests {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn bar_mode_forces_top_bar_and_bottom_apps_dock() {
+        let def = Config::default();
+        assert!(!def.bar.bar_mode);
+        assert_eq!((def.bar.bar_edge(), def.bar.apps_edge()), (Edge::Bottom, Edge::Bottom));
+        assert_eq!(def.bar.island_edge(Island::Status), Edge::Bottom);
+        assert_eq!(def.bar.island_edge(Island::Apps), Edge::Bottom);
+
+        let mut c = Config::parse("[bar]\nbar_mode = true\nedge = \"bottom\"\n");
+        assert!(c.bar.bar_mode);
+        assert_eq!(c.bar.edge, Edge::Top);
+        assert_eq!((c.bar.bar_edge(), c.bar.apps_edge()), (Edge::Top, Edge::Bottom));
+        assert_eq!(c.bar.island_edge(Island::Pill), Edge::Top);
+        assert_eq!(c.bar.island_edge(Island::Status), Edge::Top);
+        assert_eq!(c.bar.island_edge(Island::Apps), Edge::Bottom);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+
+        c.bar.bar_mode = false;
+        c.bar.edge = Edge::Top;
+        c.repair();
+        assert_eq!(c.bar.island_edge(Island::Apps), Edge::Top);
     }
 }
