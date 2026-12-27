@@ -273,6 +273,7 @@ fn rows(l: &mut List, p: Page) {
                 if cfg.bar.hide == Hide::Never || cfg.bar.dock_hide == Hide::Never {
                     l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true);
                 }
+                l.toggle(tr("Match window colour"), tr("Take the colour of a window reaching the top bar"), cfg.bar.match_window, |c| c.bar.match_window ^= true);
                 if cfg.bar.hide == Hide::Covered || cfg.bar.dock_hide == Hide::Covered {
                     l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume."));
                 } else if cfg.bar.hide == Hide::Always {

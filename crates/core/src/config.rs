@@ -201,6 +201,7 @@ pub struct Bar {
     pub middle_click_closes: bool,
     pub labels: bool,
     pub start_button: bool,
+    pub match_window: bool,
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
@@ -378,6 +379,7 @@ impl Default for Bar {
             middle_click_closes: false,
             labels: true,
             start_button: true,
+            match_window: true,
             disk: DiskShows::Free,
             pins: None,
             hidden_apps: vec![],

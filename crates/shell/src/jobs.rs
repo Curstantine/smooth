@@ -69,7 +69,12 @@ pub enum Msg {
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
+    /// Sampled dominant header colours per monitor for the adaptive top bar.
+    BarColors(u64, Vec<(isize, Option<Color>)>),
 }
+
+/// Monitor id and desktop pixel strip `(x, y, w, h)` to sample for top-bar matching.
+pub type BarSample = (isize, (i32, i32, i32, i32));
 
 /// A way back to the interface's thread, which it wakes up.
 #[derive(Clone)]
@@ -536,4 +541,27 @@ pub fn choose_icon(link: &Link, id: String) {
             link.send(Msg::ChosenIcon(id, p));
         }
     });
+}
+
+/// Samples thin horizontal desktop strips for adaptive top-bar colours off the UI thread.
+pub fn bar_color(link: &Link) -> Sender<(u64, Vec<BarSample>)> {
+    let (tx, rx) = channel::<(u64, Vec<BarSample>)>();
+    let link = link.clone();
+    thread("bar-color", move || {
+        while let Ok(mut req) = rx.recv() {
+            while let Ok(newer) = rx.try_recv() {
+                req = newer;
+            }
+            let (seq, items) = req;
+            let out = items
+                .into_iter()
+                .map(|(mon, (x, y, w, h))| {
+                    let col = os::wins::sample_strip(x, y, w, h).and_then(|px| smooth_core::color::dominant_bar_color(&px));
+                    (mon, col)
+                })
+                .collect();
+            link.send(Msg::BarColors(seq, out));
+        }
+    });
+    tx
 }

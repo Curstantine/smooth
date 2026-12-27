@@ -199,7 +199,10 @@ pub enum Kind {
 
 impl<'a, 'p> Ui<'a, 'p> {
     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
-        Ui { p, st, c: st.pal, out: Out::default(), ctx }
+        Self::with_palette(p, st, st.pal, ctx)
+    }
+    pub fn with_palette(p: &'a mut Painter<'p>, st: &'a State, c: Palette, ctx: Ctx) -> Self {
+        Ui { p, st, c, out: Out::default(), ctx }
     }
     pub fn style(size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
         TextStyle { size, weight, align, color, wrap: false }

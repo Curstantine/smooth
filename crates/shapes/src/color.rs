@@ -118,6 +118,60 @@ pub fn readable(mut out: Color) -> Color {
     out
 }
 
+/// Dominant colour of a thin horizontal BGRA pixel strip sampled from the top of a window.
+/// Clusters into 5-bit buckets so text, icons and caption buttons do not skew the header tint.
+pub fn dominant_bar_color(bgra: &[u8]) -> Option<Color> {
+    let pixels = bgra.len() / 4;
+    if pixels == 0 {
+        return None;
+    }
+    let step = (pixels / 64).max(1);
+    let mut samples: Vec<(u8, u8, u8)> = Vec::with_capacity(pixels.div_ceil(step));
+    let mut buckets: Vec<((u8, u8, u8), usize)> = Vec::new();
+    for i in (0..pixels).step_by(step) {
+        let off = i * 4;
+        let (b, g, r) = (bgra[off], bgra[off + 1], bgra[off + 2]);
+        samples.push((r, g, b));
+        let key = (r >> 3, g >> 3, b >> 3);
+        if let Some((_, count)) = buckets.iter_mut().find(|(k, _)| *k == key) {
+            *count += 1;
+        } else {
+            buckets.push((key, 1));
+        }
+    }
+    let (best_key, _) = buckets.into_iter().max_by_key(|(_, count)| *count)?;
+    let (mut sr, mut sg, mut sb, mut n) = (0u32, 0u32, 0u32, 0u32);
+    for &(r, g, b) in &samples {
+        if (r >> 3, g >> 3, b >> 3) == best_key {
+            sr += r as u32;
+            sg += g as u32;
+            sb += b as u32;
+            n += 1;
+        }
+    }
+    let (mr, mg, mb) = ((sr / n) as u8, (sg / n) as u8, (sb / n) as u8);
+    let (mut fr, mut fg, mut fb, mut fn_) = (0f32, 0f32, 0f32, 0f32);
+    for &(r, g, b) in &samples {
+        if r.abs_diff(mr) <= 10 && g.abs_diff(mg) <= 10 && b.abs_diff(mb) <= 10 {
+            fr += r as f32;
+            fg += g as f32;
+            fb += b as f32;
+            fn_ += 1.0;
+        }
+    }
+    (fn_ > 0.0).then_some(Color { r: fr / (fn_ * 255.0), g: fg / (fn_ * 255.0), b: fb / (fn_ * 255.0), a: 1.0 })
+}
+
+/// Whether two colours are close enough to ignore minor sampling jitter.
+pub fn color_close(a: Color, b: Color) -> bool {
+    (a.r - b.r).abs().max((a.g - b.g).abs()).max((a.b - b.b).abs()) <= 0.015
+}
+
+/// Whether dark foreground text has higher contrast than light text against `bg`.
+pub fn prefer_dark_text(bg: Color) -> bool {
+    bg.contrast(rgb(0x16161a)) > bg.contrast(rgb(0xf6f6f8))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub dark: bool,
@@ -287,5 +341,33 @@ mod tests {
                 prev_peak = p.bar[0].1.a;
             }
         }
+    }
+    #[test]
+    fn dominant_bar_color_extracts_header_and_ignores_outliers() {
+        assert_eq!(dominant_bar_color(&[]), None);
+        let px = |hex: u32, n: usize| [hex as u8, (hex >> 8) as u8, (hex >> 16) as u8, 255].repeat(n);
+        let solid = dominant_bar_color(&px(0x1e1e1e, 128)).unwrap();
+        assert_eq!(solid.hex(), "#1e1e1e");
+
+        let mut noisy = px(0x202124, 85);
+        noisy.extend(px(0xffffff, 10));
+        noisy.extend(px(0xff3366, 5));
+        let found = dominant_bar_color(&noisy).unwrap();
+        assert!(color_close(found, rgb(0x202124)), "got {}", found.hex());
+
+        let mut grad = Vec::with_capacity(64 * 4);
+        for i in 0..64u8 {
+            let v = 0x30 + (i / 16);
+            grad.extend_from_slice(&[v, v, v, 255]);
+        }
+        let avg = dominant_bar_color(&grad).unwrap();
+        assert!(color_close(avg, rgb(0x313131)), "got {}", avg.hex());
+    }
+    #[test]
+    fn prefer_dark_text_matches_luminance() {
+        assert!(prefer_dark_text(rgb(0xf3f3f3)));
+        assert!(!prefer_dark_text(rgb(0x1e1e1e)));
+        assert!(color_close(rgb(0x202124), rgb(0x212225)));
+        assert!(!color_close(rgb(0x202124), rgb(0x303134)));
     }
 }

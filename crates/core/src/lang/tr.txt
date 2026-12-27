@@ -562,3 +562,5 @@ km/h = km/h
 10 s = 10 sn
 20 s = 20 sn
 Auto = Otomatik
+Match window colour = Pencere rengine uydur
+Take the colour of a window reaching the top bar = Üst çubuğa ulaşan pencerenin rengini alır

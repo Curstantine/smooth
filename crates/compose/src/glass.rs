@@ -108,6 +108,8 @@ pub struct Glass {
     frost: RefCell<Option<SpriteVisual>>,
     /// Flush edge-to-edge bar with progressive translucent styling.
     flat: Cell<bool>,
+    /// Solid colour overlay animated when matching a window header.
+    matched: RefCell<Option<(SpriteVisual, CompositionColorBrush, Option<Color>)>>,
 }
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
@@ -184,6 +186,7 @@ impl Glass {
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
             flat: Cell::new(false),
+            matched: RefCell::new(None),
         })
     }
 
@@ -203,6 +206,54 @@ impl Glass {
         self.flat.set(true);
         self.rim.SetIsVisible(false)?;
         self.shadow.SetIsVisible(false)
+    }
+    /// Smoothly cover the glass with a matched window header colour, or fade back to the vignette.
+    pub fn match_color(&self, color: Option<Color>, time: Duration) -> Result<()> {
+        let c = &self.gfx.compositor;
+        match color {
+            Some(col) => {
+                if self.matched.borrow().is_none() {
+                    let v = c.CreateSpriteVisual()?;
+                    let b = c.CreateColorBrushWithColor(ui_color(col))?;
+                    v.SetBrush(&b)?;
+                    v.SetOpacity(0.0)?;
+                    v.StartAnimation(h!("Offset"), &self.expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
+                    v.StartAnimation(h!("Size"), &self.expr(h!("Vector2(g.w, g.h)"))?)?;
+                    self.tint.Parent()?.Children()?.InsertAbove(&v, &self.tint)?;
+                    self.matched.replace(Some((v, b, None)));
+                }
+                let mut m = self.matched.borrow_mut();
+                let (v, b, shown) = m.as_mut().unwrap();
+                if shown.is_none() {
+                    b.StopAnimation(h!("Color"))?;
+                    b.SetColor(ui_color(col))?;
+                    fade(v, None, 1.0, time, Duration::ZERO)?;
+                    *shown = Some(col);
+                } else if *shown != Some(col) {
+                    if time.is_zero() {
+                        b.StopAnimation(h!("Color"))?;
+                        b.SetColor(ui_color(col))?;
+                    } else {
+                        let a = c.CreateColorKeyFrameAnimation()?;
+                        a.InsertKeyFrameWithEasingFunction(1.0, ui_color(col), &ease(c)?)?;
+                        a.SetDuration(span(time))?;
+                        b.StartAnimation(h!("Color"), &a)?;
+                    }
+                    fade(v, None, 1.0, time, Duration::ZERO)?;
+                    *shown = Some(col);
+                }
+                Ok(())
+            }
+            None => {
+                if let Some((v, _, shown)) = self.matched.borrow_mut().as_mut() {
+                    if shown.is_some() {
+                        *shown = None;
+                        fade(v, None, 0.0, time, Duration::ZERO)?;
+                    }
+                }
+                Ok(())
+            }
+        }
     }
     /// A formula in which `g` is the shape.
     fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {

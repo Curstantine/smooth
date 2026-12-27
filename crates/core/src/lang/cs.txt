@@ -560,3 +560,5 @@ km/h = km/h
 10 s = 10 s
 20 s = 20 s
 Auto = Auto
+Match window colour = Přizpůsobit barvu oknu
+Take the colour of a window reaching the top bar = Převezme barvu okna, které sahá k horní liště

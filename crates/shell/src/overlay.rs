@@ -9,6 +9,7 @@ use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
+use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Edge, Hide, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -174,6 +175,8 @@ pub struct Overlay {
     strip_at: Option<Instant>,
     pub bar: Vec<(BarKey, Surface)>,
     top_sections: Vec<(Island, Rect)>,
+    /// Sampled header colour for the adaptive top bar on this screen.
+    bar_color: Option<Color>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(BarKey, Carrier)>,
     pop: Option<Surface>,
@@ -246,6 +249,7 @@ impl Overlay {
             strip_at: None,
             bar: vec![],
             top_sections: vec![],
+            bar_color: None,
             carriers: vec![],
             pop: None,
             sheet: None,
@@ -284,6 +288,40 @@ impl Overlay {
     fn both_gone(&self) -> bool {
         self.side == Side::Gone && self.dock_side == Side::Gone
     }
+    fn top_bar_pal(&self, st: &State) -> Palette {
+        if st.cfg.bar.bar_mode && st.cfg.bar.match_window {
+            if let Some(bg) = self.bar_color {
+                let dark = !smooth_core::color::prefer_dark_text(bg);
+                if dark == st.pal.dark {
+                    return st.pal;
+                }
+                let accent = if dark { smooth_core::color::readable(st.pal.accent) } else { st.pal.accent };
+                return Palette::new(dark, accent, st.cfg.look.tint);
+            }
+        }
+        st.pal
+    }
+    pub fn set_bar_color(&mut self, st: &State, motion: Motion, color: Option<Color>) {
+        if let (Some(cur), Some(next)) = (self.bar_color, color) {
+            if smooth_core::color::color_close(cur, next) {
+                return;
+            }
+        }
+        if self.bar_color == color {
+            return;
+        }
+        let old_dark = self.top_bar_pal(st).dark;
+        self.bar_color = color;
+        let new_pal = self.top_bar_pal(st);
+        let dur = if motion.reduced { Duration::ZERO } else { Duration::from_millis(180) };
+        if let Some((_, s)) = self.bar.iter_mut().find(|b| b.0 == BarKey::TopBar) {
+            let _ = s.glass.match_color(color, dur);
+            if new_pal.dark != old_dark {
+                let cx = Cx { gfx: &self.gfx, st, pal: new_pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+                let _ = s.redo(&cx, &self.style);
+            }
+        }
+    }
     fn shadow(st: &State) -> f32 {
         if st.pal.dark {
             0.45
@@ -315,8 +353,13 @@ impl Overlay {
             None => Backdrop::Live,
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+        let top_pal = self.top_bar_pal(st);
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let top_cx = Cx { gfx: &self.gfx, st, pal: top_pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        for (k, s) in &mut self.bar {
+            s.redo(if *k == BarKey::TopBar { &top_cx } else { &cx }, &self.style)?;
+        }
+        for s in [&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten() {
             s.redo(&cx, &self.style)?;
         }
         self.target = None;
@@ -474,7 +517,9 @@ impl Overlay {
                 }
             }
         };
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let top_pal = self.top_bar_pal(st);
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let top_cx = Cx { gfx: &self.gfx, st, pal: top_pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let size = (self.m.w as f32, self.m.h as f32);
         let first = self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
@@ -496,7 +541,8 @@ impl Overlay {
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };
-                    s.update(&cx, &what, *r, dirty, spring)?;
+                    let use_cx = if *k == BarKey::TopBar { &top_cx } else { &cx };
+                    s.update(use_cx, &what, *r, dirty, spring)?;
                     if opens || held {
                         s.glass.lift(0.0, motion.feedback())?;
                         // Panels lie above the other islands.
@@ -511,7 +557,11 @@ impl Overlay {
                     self.bar.push((*k, s));
                 }
                 None => {
-                    let s = Surface::new(&cx, &self.style, size, &what, *r, edge_of(*k))?;
+                    let use_cx = if *k == BarKey::TopBar { &top_cx } else { &cx };
+                    let s = Surface::new(use_cx, &self.style, size, &what, *r, edge_of(*k))?;
+                    if *k == BarKey::TopBar {
+                        let _ = s.glass.match_color(self.bar_color.filter(|_| st.cfg.bar.match_window), Duration::ZERO);
+                    }
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     if first || !self.shows(st, *k) {
@@ -534,7 +584,7 @@ impl Overlay {
         if first {
             self.carry(st, motion, None, |k| self.shows(st, k).then_some(true));
         }
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
         let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet);
@@ -633,7 +683,7 @@ impl Overlay {
         if cargo.is_none() && self.cargo.is_none() && self.target.is_none() {
             return Ok(());
         }
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let size = (self.m.w as f32, self.m.h as f32);
         let card = cargo.and_then(|c| Some((What::Carried(c.win), self.card(c)?)));
         match (self.cargo.as_mut(), &card) {
@@ -840,7 +890,8 @@ impl Overlay {
     }
     /// Do something to a surface that may paint.
     pub fn with<R>(&mut self, st: &State, motion: Motion, s: Slot, f: impl FnOnce(&Cx, &mut Surface) -> R) -> Option<R> {
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let pal = if s == Slot::TopBar { self.top_bar_pal(st) } else { st.pal };
+        let cx = Cx { gfx: &self.gfx, st, pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let surface = match s {
             Slot::Menu => self.menu.as_mut(),
             Slot::Sheet => self.sheet.as_mut(),
@@ -919,7 +970,7 @@ impl Overlay {
     /// Send islands over the edge (`false`) or bring them back (`true`), in a wave that starts at
     /// `from`, a place along the bar, or ends there. Returns how long the last one is on its way.
     fn carry(&self, st: &State, motion: Motion, from: Option<f32>, which: impl Fn(BarKey) -> Option<bool>) -> Duration {
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let x = from.unwrap_or(self.ctx.w / 2.0);
         // The pill alone comes out from below itself.
         let is_alone = |k: BarKey| self.alone && k == BarKey::Island(Island::Pill);

@@ -559,3 +559,5 @@ km/h = км/ч
 10 s = 10 с
 20 s = 20 с
 Auto = Авто
+Match window colour = Подстраивать под цвет окна
+Take the colour of a window reaching the top bar = Перенимает цвет окна, доходящего до верхней панели

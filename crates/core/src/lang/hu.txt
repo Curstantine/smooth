@@ -560,3 +560,5 @@ km/h = km/h
 10 s = 10 mp
 20 s = 20 mp
 Auto = Auto
+Match window colour = Ablak színének átvétele
+Take the colour of a window reaching the top bar = Átveszi a felső sávot elérő ablak színét

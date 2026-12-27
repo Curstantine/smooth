@@ -561,3 +561,5 @@ km/h = km/h
 10 s = 10초
 20 s = 20초
 Auto = 자동
+Match window colour = 창 색상에 맞추기
+Take the colour of a window reaching the top bar = 상단 바에 닿는 창의 색상을 따릅니다

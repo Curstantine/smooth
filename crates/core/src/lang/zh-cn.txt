@@ -562,3 +562,5 @@ km/h = km/h
 10 s = 10 秒
 20 s = 20 秒
 Auto = 自动
+Match window colour = 匹配窗口颜色
+Take the colour of a window reaching the top bar = 采用触及顶部栏的窗口颜色

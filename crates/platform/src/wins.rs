@@ -439,6 +439,85 @@ pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> 
         q.left < r && q.right > l && q.top < b && q.bottom > t
     }
 }
+/// Desktop pixel strip `(x, y, w, h)` to sample from a window reaching or sitting right below the
+/// top bar. Always starts strictly below `bar_bottom` so Smooth never samples its own bar.
+pub fn top_strip_sample(h: isize, monitor: isize, (ml, mt, mr, mb): (i32, i32, i32, i32), top_h: i32, scale: f32) -> Option<(i32, i32, i32, i32)> {
+    unsafe {
+        let w = hwnd(h);
+        if !IsWindowVisible(w).as_bool() || IsIconic(w).as_bool() {
+            return None;
+        }
+        let zoomed = IsZoomed(w).as_bool();
+        if zoomed && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize != monitor {
+            return None;
+        }
+        let mut q = RECT::default();
+        if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_err() && GetWindowRect(w, &mut q).is_err() {
+            return None;
+        }
+        let bar_bottom = mt + top_h;
+        let slack = (6.0 * scale).round() as i32;
+        if q.top > bar_bottom + slack || q.bottom <= bar_bottom + (12.0 * scale).round() as i32 {
+            return None;
+        }
+        let left = q.left.max(ml);
+        let right = q.right.min(mr);
+        let span = right - left;
+        if span < ((mr - ml) / 4).max((160.0 * scale).round() as i32) {
+            return None;
+        }
+        let (sl, sr) = if span > (240.0 * scale).round() as i32 {
+            (left + (18.0 * scale).round() as i32, right - (150.0 * scale).round() as i32)
+        } else {
+            let pad = span / 10;
+            (left + pad, right - pad)
+        };
+        let sy = (q.top.max(bar_bottom) + (4.0 * scale).round() as i32).min(q.bottom - 2).min(mb - 2);
+        (sr > sl && sy > bar_bottom).then_some((sl, sy, sr - sl, 2))
+    }
+}
+/// Capture a small horizontal desktop strip as top-down 32-bit BGRA pixels.
+pub fn sample_strip(x: i32, y: i32, w: i32, h: i32) -> Option<Vec<u8>> {
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    unsafe {
+        let screen = GetDC(None);
+        if screen.is_invalid() {
+            return None;
+        }
+        let mem = CreateCompatibleDC(Some(screen));
+        if mem.is_invalid() {
+            ReleaseDC(None, screen);
+            return None;
+        }
+        let bmp = CreateCompatibleBitmap(screen, w, h);
+        if bmp.is_invalid() {
+            let _ = DeleteDC(mem);
+            ReleaseDC(None, screen);
+            return None;
+        }
+        let prev = SelectObject(mem, bmp.into());
+        let ok = BitBlt(mem, 0, 0, w, h, Some(screen), x, y, SRCCOPY).is_ok();
+        let mut out = None;
+        if ok {
+            let mut bi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() },
+                ..Default::default()
+            };
+            let mut bgra = vec![0u8; w as usize * h as usize * 4];
+            let n = GetDIBits(mem, bmp, 0, h as u32, Some(bgra.as_mut_ptr() as _), &mut bi, DIB_RGB_COLORS);
+            if n != 0 {
+                out = Some(bgra);
+            }
+        }
+        SelectObject(mem, prev);
+        let _ = DeleteObject(bmp.into());
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        out
+    }
+}
 fn is_shell_overlay(class: &str, exe: &str) -> bool {
     if matches!(class, "MultitaskingViewFrame" | "XamlExplorerHostIslandWindow" | "ForegroundStaging") {
         return true;

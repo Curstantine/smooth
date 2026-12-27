@@ -83,6 +83,8 @@ pub enum Tick {
     TrayClick,
     /// Give a tray app time to take focus or finish exiting.
     TrayMenu,
+    /// Re-sample header colour after a window finishes moving or resizing.
+    BarColor,
 }
 
 struct TrayMenu {
@@ -131,6 +133,7 @@ pub struct Services {
     pub stats: Sender<StatsAsk>,
     pub clips: Sender<()>,
     pub loader: Loader,
+    pub bar_color: Sender<(u64, Vec<jobs::BarSample>)>,
 }
 impl Services {
     pub fn notes(&self, c: notify::Cmd) {
@@ -200,6 +203,8 @@ pub struct App {
     pub covered: Vec<isize>,
     reached_top: Vec<isize>,
     reached_dock: Vec<isize>,
+    bar_targets: HashMap<isize, isize>,
+    bar_sample_seq: u64,
     /// The screen where the pointer called the bar or dock back.
     pub revealed: Option<isize>,
     pub revealed_dock: Option<isize>,
@@ -275,6 +280,7 @@ impl App {
             stats: jobs::stats(&link),
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
+            bar_color: jobs::bar_color(&link),
         };
         let mut a = App {
             gfx,
@@ -312,6 +318,8 @@ impl App {
             covered: vec![],
             reached_top: vec![],
             reached_dock: vec![],
+            bar_targets: HashMap::new(),
+            bar_sample_seq: 0,
             revealed: None,
             revealed_dock: None,
             game: false,
@@ -731,6 +739,7 @@ impl App {
                 }
             }
             Tick::TrayMenu => self.tray_foreground(true),
+            Tick::BarColor => self.sample_bar_colors(),
         }
     }
 
@@ -1001,7 +1010,7 @@ impl App {
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
-                if self.game {
+                if self.game || self.st.cfg.bar.bar_mode && self.st.cfg.bar.match_window {
                     self.after(Tick::Windows, 40);
                 }
             }
@@ -1195,6 +1204,18 @@ impl App {
                 c.bar.icons.insert(id.clone(), path.clone());
             }),
             Msg::Picked(p) => self.picked(p),
+            Msg::BarColors(seq, list) => {
+                if seq != self.bar_sample_seq || !self.st.cfg.bar.bar_mode || !self.st.cfg.bar.match_window {
+                    return;
+                }
+                for (mon, col) in list {
+                    if self.bar_targets.get(&mon).copied().unwrap_or(0) != 0 {
+                        if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == mon) {
+                            s.set_bar_color(&self.st, self.motion, col);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1304,6 +1325,8 @@ impl App {
     pub fn start_over(&mut self) {
         (self.shown, self.hover, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None);
         (self.revealed, self.revealed_dock) = (None, None);
+        self.bar_targets.clear();
+        self.bar_sample_seq = self.bar_sample_seq.wrapping_add(1);
         self.grab = crate::input::Grab::None;
         self.gfx.recover();
         if self.build().is_ok() {
@@ -1375,7 +1398,7 @@ impl App {
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.bar.bar_mode && c.bar.dock_hide == Hide::Covered, Relaxed);
+        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.bar.bar_mode && (c.bar.dock_hide == Hide::Covered || c.bar.match_window), Relaxed);
         let allow = c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, allow);
@@ -1562,6 +1585,55 @@ impl App {
             self.close(false);
         }
         self.aside();
+        self.sample_bar_colors();
+    }
+    fn sample_bar_colors(&mut self) {
+        if !self.st.cfg.bar.bar_mode || !self.st.cfg.bar.match_window || !self.visible {
+            self.bar_targets.clear();
+            self.bar_sample_seq = self.bar_sample_seq.wrapping_add(1);
+            for s in &mut self.screens {
+                s.set_bar_color(&self.st, self.motion, None);
+            }
+            return;
+        }
+        let foreground = wins::foreground();
+        let front = if self.screens.iter().any(|s| s.input == foreground) { self.before } else { foreground };
+        let mut ask: Vec<jobs::BarSample> = vec![];
+        for n in 0..self.screens.len() {
+            let id = self.screens[n].m.id;
+            if self.covered.contains(&id) || self.screens[n].side != Side::Here {
+                continue;
+            }
+            let m = &self.screens[n].m;
+            let scale = self.screens[n].scale;
+            let top_h = (crate::layout::TOP_STRIP * scale).round() as i32;
+            let bounds = (m.x, m.y, m.x + m.w, m.y + m.h);
+            let front_win = self.st.wins.iter().find(|w| w.hwnd == front && !w.minimized);
+            let hit = front_win
+                .into_iter()
+                .chain(self.st.wins.iter().filter(|w| !w.minimized && w.hwnd != front))
+                .find_map(|w| wins::top_strip_sample(w.hwnd, id, bounds, top_h, scale).map(|strip| (w.hwnd, strip)));
+            match hit {
+                None => {
+                    self.bar_targets.insert(id, 0);
+                    self.screens[n].set_bar_color(&self.st, self.motion, None);
+                }
+                Some((hwnd, strip)) => {
+                    let obscured = self.shown.panel.as_ref().is_some_and(|p| p.monitor == id && !in_the_middle(&p.what) && !self.panel_on_dock(p))
+                        || self.shown.menu.as_ref().is_some_and(|p| p.monitor == id && !self.menu_on_dock(p));
+                    if !obscured {
+                        if self.bar_targets.insert(id, hwnd) != Some(hwnd) {
+                            self.after(Tick::BarColor, 260);
+                        }
+                        ask.push((id, strip));
+                    }
+                }
+            }
+        }
+        if !ask.is_empty() {
+            self.bar_sample_seq = self.bar_sample_seq.wrapping_add(1);
+            let _ = self.to.bar_color.send((self.bar_sample_seq, ask));
+        }
     }
     /// Show as much of the bar (and dock in bar mode) on each screen as is wanted there.
     pub fn aside(&mut self) {
@@ -2252,7 +2324,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.dock_hide)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.dock_hide, c.bar.match_window)
         };
         if g(&was) != g(&now) {
             self.take_over();

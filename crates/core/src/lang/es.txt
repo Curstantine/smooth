@@ -562,3 +562,5 @@ km/h = km/h
 10 s = 10 s
 20 s = 20 s
 Auto = Auto
+Match window colour = Igualar el color de la ventana
+Take the colour of a window reaching the top bar = Toma el color de la ventana que llega a la barra superior
