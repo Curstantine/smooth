@@ -564,3 +564,7 @@ km/h = km/h
 Auto = 自动
 Match window colour = 匹配窗口颜色
 Take the colour of a window reaching the top bar = 采用触及顶部栏的窗口颜色
+Smooth was not installed via Setup = Smooth 不是通过安装程序安装的
+No downloaded update is waiting to be applied = 没有等待应用的已下载更新
+Reads your limits from the agy CLI = 从 agy CLI 读取你的限额
+agy CLI not found on this PC = 未在此电脑上找到 agy CLI

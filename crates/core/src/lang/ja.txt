@@ -564,3 +564,7 @@ km/h = km/h
 Auto = 自動
 Match window colour = ウィンドウの色に合わせる
 Take the colour of a window reaching the top bar = 上部バーに接するウィンドウの色に合わせます
+Smooth was not installed via Setup = Smooth は Setup からインストールされていません
+No downloaded update is waiting to be applied = 適用待ちのダウンロード済み更新はありません
+Reads your limits from the agy CLI = agy CLI から制限を読み取ります
+agy CLI not found on this PC = この PC に agy CLI が見つかりません

@@ -562,3 +562,7 @@ km/h = km/h
 Auto = Auto
 Match window colour = Ablak színének átvétele
 Take the colour of a window reaching the top bar = Átveszi a felső sávot elérő ablak színét
+Smooth was not installed via Setup = A Smooth nem a telepítővel lett telepítve
+No downloaded update is waiting to be applied = Nincs alkalmazásra váró letöltött frissítés
+Reads your limits from the agy CLI = Beolvassa a korlátokat az agy CLI-ből
+agy CLI not found on this PC = Az agy CLI nem található ezen a PC-n

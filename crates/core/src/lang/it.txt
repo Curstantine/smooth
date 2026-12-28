@@ -561,3 +561,7 @@ km/h = km/h
 Auto = Auto
 Match window colour = Adatta al colore della finestra
 Take the colour of a window reaching the top bar = Assume il colore di una finestra che raggiunge la barra superiore
+Smooth was not installed via Setup = Smooth non è stato installato tramite Setup
+No downloaded update is waiting to be applied = Nessun aggiornamento scaricato in attesa di essere applicato
+Reads your limits from the agy CLI = Legge i limiti dalla CLI agy
+agy CLI not found on this PC = CLI agy non trovata su questo PC
