@@ -481,7 +481,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "alerts.downloads",
         ],
         Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "switcher.same_app"],
-        Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
+        Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.antigravity", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
         Page::Feeds => &["weather.units", "weather.air"],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
         Page::About => &["general.updates"],
@@ -1004,7 +1004,7 @@ fn home(l: &mut List) {
     l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
     l.section(tr("Timer and focus"));
     l.toggle(tr("Ring when the time is up"), "", cfg.home.ring, |c| c.home.ring ^= true);
-    l.pick(tr("Quick timers"), tr("Minutes"), picks!(cfg.home.timers, home.timers; "3 · 10" => [3, 10], "5 · 15" => [5, 15], "10 · 30" => [10, 30], "20 · 60" => [20, 60]));
+    l.pick(tr("Quick timers"), tr("Minutes"), picks!(cfg.home.timers, home.timers; "3 Â· 10" => [3, 10], "5 Â· 15" => [5, 15], "10 Â· 30" => [10, 30], "20 Â· 60" => [20, 60]));
     l.pick(tr("Focus"), tr("Minutes"), picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
     l.pick(tr("Break after focus"), tr("Starts by itself"), picks!(cfg.home.break_minutes, home.break_minutes; tr("Off") => 0, "5" => 5, "10" => 10, "15" => 15));
     l.section(tr("Calendar"));
@@ -1069,7 +1069,7 @@ fn search(l: &mut List) {
         (smooth_core::APP.to_string(), now == StartButton::Smooth, look(StartButton::Smooth)),
         (tr("Squares").into(), now == StartButton::Squares, look(StartButton::Squares)),
         // Choosing it again is the way to another one.
-        (tr("Picture…").into(), now == StartButton::Picture, Act::ChooseIcon(super::bar::START.into())),
+        (tr("Pictureâ€¦").into(), now == StartButton::Picture, Act::ChooseIcon(super::bar::START.into())),
     ];
     if cfg.general.win_key {
         buttons.push((tr("No button").into(), now == StartButton::Hidden, look(StartButton::Hidden)));
@@ -1101,7 +1101,7 @@ fn search(l: &mut List) {
         }
     }
     l.section(tr("Good to know"));
-    l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
+    l.note(tr("Type a sum to calculate it, â€œtimer 10â€ to start a timer, â€œytâ€, â€œghâ€, â€œwikiâ€ or â€œmapsâ€ and a few words to search there."));
 }
 
 fn alerts(l: &mut List) {
@@ -1110,7 +1110,7 @@ fn alerts(l: &mut List) {
     l.section(tr("Notifications"));
     l.toggle(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), cfg.alerts.do_not_disturb, |c| c.alerts.do_not_disturb ^= true);
     l.toggle(tr("Quiet while the screen is shared"), tr("Or recorded, or shown the same by a projector"), cfg.alerts.quiet_shared, |c| c.alerts.quiet_shared ^= true);
-    let places = [(tr("Off"), None), (tr("Pill"), Some(Corner::Off)), ("↖", Some(Corner::TopLeft)), ("↗", Some(Corner::TopRight)), ("↙", Some(Corner::BottomLeft)), ("↘", Some(Corner::BottomRight))];
+    let places = [(tr("Off"), None), (tr("Pill"), Some(Corner::Off)), ("â†–", Some(Corner::TopLeft)), ("â†—", Some(Corner::TopRight)), ("â†™", Some(Corner::BottomLeft)), ("â†˜", Some(Corner::BottomRight))];
     let place = cfg.alerts.in_pill.then_some(cfg.alerts.card);
     let set = |p: Option<Corner>| Rc::new(move |c: &mut Config| (c.alerts.in_pill, c.alerts.card) = (p.is_some(), p.unwrap_or(Corner::Off))) as Change;
     l.pick(tr("Show new ones"), tr("In the pill or in a corner of the screen"), &places.map(|(name, p)| (name, p == place, set(p))));
@@ -1166,13 +1166,13 @@ fn keys(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
     l.section(tr("Taken over from Windows"));
-    l.toggle(tr("Windows key"), tr("Start, Win+1–9, Win+A, Win+N, Win+B, Win+S, Win+X"), cfg.general.win_key, |c| c.general.win_key ^= true);
+    l.toggle(tr("Windows key"), tr("Start, Win+1â€“9, Win+A, Win+N, Win+B, Win+S, Win+X"), cfg.general.win_key, |c| c.general.win_key ^= true);
     l.toggle("Alt+Tab", tr("Live window switcher; type to filter, Del or Ctrl+W closes"), cfg.general.alt_tab, |c| c.general.alt_tab ^= true);
     if cfg.general.alt_tab {
         l.toggle(tr("Alt and the key above Tab"), tr("Goes through the windows of the app in front"), cfg.switcher.same_app, |c| c.switcher.same_app ^= true);
     }
     l.toggle(tr("Volume keys"), tr("The pill shows the volume instead of the Windows bubble"), cfg.general.media_keys, |c| c.general.media_keys ^= true);
-    l.toggle("Win+V", if cfg.feeds.clipboard { tr("What you copied, with pictures and a search") } else { tr("Needs “Remember what I copy”, under Privacy") }, cfg.general.clips_key, |c| {
+    l.toggle("Win+V", if cfg.feeds.clipboard { tr("What you copied, with pictures and a search") } else { tr("Needs â€œRemember what I copyâ€, under Privacy") }, cfg.general.clips_key, |c| {
         c.general.clips_key ^= true
     });
     if cfg.general.win_key {
@@ -1181,8 +1181,8 @@ fn keys(l: &mut List) {
     l.section(tr("All shortcuts"));
     for (k, t) in [
         ("Win", tr("Start and search")),
-        ("Win + 1…9", tr("Open or switch to an app on the bar")),
-        ("Win + Shift + 1…9", tr("New window of that app")),
+        ("Win + 1â€¦9", tr("Open or switch to an app on the bar")),
+        ("Win + Shift + 1â€¦9", tr("New window of that app")),
         ("Win + A", tr("Quick settings")),
         ("Win + X", tr("System tools")),
         ("Win + N", tr("Notifications")),
@@ -1190,7 +1190,7 @@ fn keys(l: &mut List) {
         ("Win + V", tr("What you copied")),
         ("Win + Ctrl + V", tr("Sound")),
         ("Alt + Tab", tr("Switch windows")),
-        ("Ctrl + ↵", tr("Open a result as administrator")),
+        ("Ctrl + â†µ", tr("Open a result as administrator")),
         ("Esc", tr("Close")),
     ] {
         if let Some(q) = l.row(t, "", 190.0) {
@@ -1259,6 +1259,12 @@ fn ai(l: &mut List) {
         c.ai.ask_codex = !(c.ai.codex && c.ai.ask_codex);
         c.ai.codex |= c.ai.ask_codex;
     });
+    let agy_sub = if st.found.antigravity {
+        tr("Reads limits via the agy CLI (agy usage --json)")
+    } else {
+        tr("Not found on this PC (install the Antigravity CLI: agy)")
+    };
+    l.toggle("Antigravity", agy_sub, cfg.ai.antigravity, |c| c.ai.antigravity ^= true);
     for (i, s) in cfg.ai.sources.iter().enumerate() {
         let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
         let sub = match st.found.own.get(i) {
@@ -1269,7 +1275,7 @@ fn ai(l: &mut List) {
         let gone = s.clone();
         l.button(&name, &sub, tr("Remove"), Act::Set(Rc::new(move |c| c.ai.sources.retain(|x| *x != gone))));
     }
-    l.field(tr("Something else"), tr("A JSON file or an https:// address"), Field::Limits, "C:\\…\\limits.json");
+    l.field(tr("Something else"), tr("A JSON file or an https:// address"), Field::Limits, "C:\\â€¦\\limits.json");
     l.button(tr("Example of such a file"), tr("Any program or script can write one"), tr("Copy"), Act::Copy(EXAMPLE.into()));
     if !st.accounts.is_empty() {
         l.section(tr("Accounts"));
@@ -1277,7 +1283,7 @@ fn ai(l: &mut List) {
             let left = match &p.shown(&cfg.ai, utc(st))[..] {
                 [] => p.balance.as_ref().map_or(String::new(), |b| tr("{} left").replace("{}", &b.text())),
                 [w] => limit(&cfg.ai, w.used),
-                all => all.iter().map(|w| super::bar::percent(cfg.ai.shown(w.used / 100.0))).collect::<Vec<_>>().join(" · "),
+                all => all.iter().map(|w| super::bar::percent(cfg.ai.shown(w.used / 100.0))).collect::<Vec<_>>().join(" Â· "),
             };
             let sub = [&p.maker, &left].into_iter().filter(|s| !s.is_empty() && **s != p.name).cloned().collect::<Vec<_>>().join(smooth_core::i18n::comma());
             let to = |s: Showing| -> Change {
@@ -1323,9 +1329,9 @@ fn feeds(l: &mut List) {
             }
         }
     }
-    l.pick(tr("Units"), "", picks!(cfg.weather.units, weather.units; "°C" => Units::Celsius, "°F" => Units::Fahrenheit));
+    l.pick(tr("Units"), "", picks!(cfg.weather.units, weather.units; "Â°C" => Units::Celsius, "Â°F" => Units::Fahrenheit));
     if cfg.weather.town.is_some() {
-        l.toggle(tr("Air quality"), tr("With °C by the European index, with °F by the American one"), cfg.weather.air, |c| c.weather.air ^= true);
+        l.toggle(tr("Air quality"), tr("With Â°C by the European index, with Â°F by the American one"), cfg.weather.air, |c| c.weather.air ^= true);
     }
     l.section(tr("Calendars"));
     for (i, u) in cfg.feeds.calendars.iter().enumerate() {
@@ -1340,7 +1346,7 @@ fn feeds(l: &mut List) {
             })),
         );
     }
-    l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://… or C:\\…ics");
+    l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://â€¦ or C:\\â€¦ics");
     l.note(tr("Holidays come the same way: from the .ics address of a calendar with those of your country."));
     l.section(tr("Accounts"));
     l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
@@ -1367,8 +1373,8 @@ fn privacy(l: &mut List) {
     l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
     l.note(tr("Lyrics come from lrclib.net, also only if you switch them on. It is told the title and the artist of each song, once."));
     l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
-    l.button(tr("Settings in a file"), tr("For another PC or to be safe. The addresses of your calendars are in it too"), tr("Save…"), Act::KeepSettings);
-    l.button(tr("Settings from a file"), tr("Takes the place of what is set now"), tr("Load…"), Act::LoadSettings);
+    l.button(tr("Settings in a file"), tr("For another PC or to be safe. The addresses of your calendars are in it too"), tr("Saveâ€¦"), Act::KeepSettings);
+    l.button(tr("Settings from a file"), tr("Takes the place of what is set now"), tr("Loadâ€¦"), Act::LoadSettings);
 }
 
 fn about(l: &mut List) {
@@ -1381,9 +1387,9 @@ fn about(l: &mut List) {
     match (&u.stage, u.newer()) {
         (Stage::Fetching(_) | Stage::Ready, _) => drop(l.row(&title, tr("Fetching the new version"), 0.0)),
         (_, Some(r)) => l.button(&title, &tr("Smooth {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
-        (Stage::Looking, _) => drop(l.row(&title, tr("Looking for a new version…"), 0.0)),
+        (Stage::Looking, _) => drop(l.row(&title, tr("Looking for a new versionâ€¦"), 0.0)),
         (Stage::Failed(e), _) => l.button(&title, e, tr("Look again"), Act::LookForUpdate),
-        (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
+        (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} Â· {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
         (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
     }
     l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
@@ -1435,7 +1441,7 @@ fn accent(l: &mut List) {
 /// Where a calendar comes from, without what is secret in its address.
 fn short_url(u: &str) -> String {
     match u.split_once("://") {
-        Some((_, rest)) => format!("{}/…", rest.split('/').next().unwrap_or(rest)),
+        Some((_, rest)) => format!("{}/â€¦", rest.split('/').next().unwrap_or(rest)),
         None => u.rsplit('\\').next().unwrap_or(u).into(),
     }
 }

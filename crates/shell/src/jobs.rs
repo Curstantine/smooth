@@ -574,6 +574,8 @@ pub struct Found {
     pub orca: Option<usize>,
     /// The Claude app writes its limits down here.
     pub claude: bool,
+    /// The Antigravity CLI (`agy`) is installed on this PC.
+    pub antigravity: bool,
     /// Accounts in each source of one's own.
     pub own: Vec<usize>,
     /// GitHub Copilot has been used on this PC, and OpenCode.
@@ -647,11 +649,17 @@ fn read_limits(cfg: &Ai) -> Option<(Vec<Plan>, Found)> {
     let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
     t3.retain(|p| p.seen > newest - 86400);
     let orca = orca_file().map(|f| if cfg.orca { orca(f) } else { vec![] });
+    let agy = agy_bin();
+    let antigravity = agy.is_some();
+    if cfg.antigravity {
+        all.extend(agy.and_then(read_antigravity));
+    }
     let mut found = Found {
         codex_since,
         t3: files.map(|_| t3.len()),
         orca: orca.as_ref().map(Vec::len),
         claude,
+        antigravity,
         own: vec![],
         copilot: os::copilot::root().is_some(),
         opencode: os::opencode::database().is_some(),
@@ -790,6 +798,60 @@ fn codex(root: PathBuf, since: Option<i64>) -> Option<Plan> {
         Some(b)
     });
     *kept = Some((seen, plan.clone()));
+    plan
+}
+fn agy_bin() -> Option<PathBuf> {
+    let env = |k: &str| std::env::var_os(k).filter(|p| !p.is_empty()).map(PathBuf::from);
+    let known = [
+        env("LOCALAPPDATA").map(|p| p.join(r"agy\bin\agy.exe")),
+        env("USERPROFILE").map(|p| p.join(r".gemini\antigravity-cli\bin\agy.exe")),
+        env("USERPROFILE").map(|p| p.join(r".local\bin\agy.exe")),
+    ];
+    let on_path = std::env::var_os("PATH").into_iter().flat_map(|p| std::env::split_paths(&p).map(|d| d.join("agy.exe")).collect::<Vec<_>>());
+    known.into_iter().flatten().chain(on_path).find(|p| p.is_file())
+}
+/// Runs `agy usage --json` at most every five minutes, without opening a window or triggering updates.
+fn read_antigravity(bin: PathBuf) -> Option<Plan> {
+    use std::io::Read;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+    static KEPT: Mutex<Option<(Instant, Option<Plan>)>> = Mutex::new(None);
+    if let Some((at, plan)) = KEPT.lock().unwrap().as_ref() {
+        if at.elapsed().as_secs() < 290 {
+            return plan.clone();
+        }
+    }
+    let mut child = Command::new(bin)
+        .args(["usage", "--json"])
+        .current_dir(std::env::temp_dir())
+        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .spawn()
+        .ok()?;
+    let stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.take(1 << 20).read_to_end(&mut buf);
+        buf
+    });
+    let start = Instant::now();
+    let ok = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.success(),
+            Ok(None) if start.elapsed() < Duration::from_secs(30) => std::thread::sleep(Duration::from_millis(100)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break false;
+            }
+        }
+    };
+    let plan = ok.then(|| reader.join().ok()).flatten().and_then(|bytes| usage::antigravity(&String::from_utf8_lossy(&bytes), os::util::now()));
+    *KEPT.lock().unwrap() = Some((Instant::now(), plan.clone()));
     plan
 }
 

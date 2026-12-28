@@ -1069,6 +1069,8 @@ pub struct Ai {
     pub ask_codex: bool,
     /// Read what Orca writes down.
     pub orca: bool,
+    /// Read what the Antigravity CLI (`agy usage --json`) tells.
+    pub antigravity: bool,
     /// Files and https addresses with numbers of one's own.
     pub sources: Vec<String>,
     pub number: Number,
@@ -1323,6 +1325,7 @@ impl Default for Ai {
             ask_claude: false,
             ask_codex: false,
             orca: false,
+            antigravity: true,
             sources: vec![],
             number: Number::Fullest,
             both: false,
