@@ -161,9 +161,7 @@ fn plan_limits() {
         |t| drop(usage::codex(t, 0)),
     );
     feed(
-        &[
-            r#"{"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.4,"reset_time":"2026-12-28T15:00:00Z"}]}]}}}"#,
-        ],
+        &[r#"{"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.4,"reset_time":"2026-12-28T15:00:00Z"}]}]}}}"#],
         |t| usage::antigravity(t, 0).into_iter().for_each(look),
     );
 }
