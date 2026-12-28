@@ -223,6 +223,59 @@ pub fn codex(jsonl: &str, seen: i64) -> Option<Plan> {
     })
 }
 
+/// What the Antigravity CLI prints for `agy usage --json` (or `agy -p /usage --output-format json`).
+pub fn antigravity(json: &str, seen: i64) -> Option<Plan> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let groups = v
+        .get("command")
+        .filter(|c| c.get("name").and_then(Value::as_str).is_none_or(|n| n == "usage"))
+        .and_then(|c| c.pointer("/data/groups"))
+        .or_else(|| v.pointer("/data/groups"))
+        .or_else(|| v.get("groups"))?
+        .as_array()?;
+    let mut windows = vec![];
+    for g in groups {
+        let raw_name = g.get("name").or_else(|| g.get("displayName")).or_else(|| g.get("display_name")).and_then(Value::as_str).unwrap_or_default();
+        let Some(buckets) = g.get("buckets").and_then(Value::as_array) else { continue };
+        let group_is_gemini = raw_name.to_ascii_lowercase().contains("gemini");
+        let short_name = {
+            let trimmed = raw_name.trim();
+            let trimmed = trimmed.strip_suffix(" models").or_else(|| trimmed.strip_suffix(" Models")).unwrap_or(trimmed);
+            trimmed.replace(" and ", " & ")
+        };
+        for b in buckets {
+            if b.get("disabled").and_then(Value::as_bool) == Some(true) {
+                continue;
+            }
+            let Some(rem) = num(b, &["remaining_fraction", "remainingFraction"]) else { continue };
+            let used = ((1.0 - rem.clamp(0.0, 1.0)) * 100.0) as f32;
+            let resets_at = ["reset_time", "resetAt", "resetTime"].iter().find_map(|k| b.get(k)).and_then(moment).unwrap_or(0);
+            let id = b.get("id").or_else(|| b.get("bucketId")).and_then(Value::as_str).unwrap_or_default();
+            let win = b.get("window").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
+            let long = match win.as_str() {
+                "5h" | "five_hour" | "five-hour" | "session" => 5 * 3600,
+                "weekly" | "7d" | "week" => 7 * DAY,
+                _ if id.ends_with("-5h") => 5 * 3600,
+                _ if id.ends_with("-weekly") || id.ends_with("-7d") => 7 * DAY,
+                _ => length(num(b, &["window_minutes", "windowDurationMins"])),
+            };
+            let is_gemini = group_is_gemini || id.to_ascii_lowercase().starts_with("gemini");
+            let label = if is_gemini || short_name.is_empty() {
+                String::new()
+            } else if long == 5 * 3600 {
+                format!("{short_name} 5h")
+            } else if long == 7 * DAY {
+                format!("{short_name} week")
+            } else {
+                short_name.clone()
+            };
+            windows.push(Window { label, used, resets_at, length: long });
+        }
+    }
+    windows.sort_by_key(|w| (!w.label.is_empty(), w.length));
+    (!windows.is_empty()).then(|| Plan { id: "antigravity".into(), name: "Antigravity".into(), maker: "Antigravity".into(), windows, seen, spare: 0 })
+}
+
 /// One of the files in which T3 Code keeps what it knows about a provider.
 pub fn t3(json: &str) -> Option<Plan> {
     let v: Value = serde_json::from_str(json).ok()?;
@@ -444,5 +497,31 @@ mod tests {
     #[test]
     fn says_it_once() {
         assert_eq!([turn(89.0, 91.0), turn(91.0, 95.0), turn(95.0, 89.0), turn(95.0, 0.0), turn(0.0, 10.0)], [Some(Turn::NearlyOut), None, None, Some(Turn::Fresh), None]);
+    }
+    #[test]
+    fn reads_antigravity() {
+        let j = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+            {"name":"Gemini Models","buckets":[
+                {"id":"gemini-weekly","window":"weekly","remaining_fraction":0.75,"reset_time":"1970-01-03T00:00:00Z"},
+                {"id":"gemini-5h","window":"5h","remaining_fraction":0.0,"reset_time":"1970-01-02T05:00:00Z"}]},
+            {"name":"Claude and GPT models","buckets":[
+                {"id":"3p-weekly","window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"},
+                {"id":"3p-5h","window":"5h","remaining_fraction":0.5,"disabled":true}]}]}}}"#;
+        let p = antigravity(j, 42).unwrap();
+        assert_eq!((p.id.as_str(), p.name.as_str(), p.maker.as_str(), p.seen), ("antigravity", "Antigravity", "Antigravity", 42));
+        assert_eq!(
+            p.windows,
+            [
+                win(100.0, DAY + 5 * 3600, 5 * 3600),
+                win(25.0, 2 * DAY, 7 * DAY),
+                Window { label: "Claude & GPT week".into(), used: 0.0, resets_at: 0, length: 7 * DAY },
+            ]
+        );
+        assert_eq!(p.main(Number::Fullest, 0).unwrap().used, 100.0);
+        let direct = r#"{"groups":[{"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-5h","window":"5h","remainingFraction":0.6,"resetAt":"1970-01-02T00:00:00Z"}]}]}"#;
+        assert_eq!(antigravity(direct, 10).unwrap().windows, [win(40.0, DAY, 5 * 3600)]);
+        for bad in ["", "[]", "{}", r#"{"command":{"name":"other","data":{"groups":[]}}}"#, r#"{"groups":[{"name":"X","buckets":[{"disabled":true,"remaining_fraction":0.5}]}]}"#] {
+            assert_eq!(antigravity(bad, 0), None, "{bad}");
+        }
     }
 }
