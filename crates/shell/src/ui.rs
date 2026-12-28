@@ -338,7 +338,8 @@ impl<'a, 'p> Ui<'a, 'p> {
         h
     }
     pub fn card(&self, r: Rect) {
-        self.plate(r, 16.0, self.c.card);
+    pub fn card(&self, r: Rect) {
+        self.plate(r, 8.0, self.c.card);
     }
     /// A shape with a faint fill: a card, a field, a key.
     pub fn plate(&self, r: Rect, radius: f32, col: Color) {
@@ -389,7 +390,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             Kind::Normal => (self.c.track, self.c.text),
             Kind::Quiet => (Color::BLACK.alpha(0.0), self.c.dim),
         };
-        let q = (r.h / 2.0).min(14.0);
+        let q = (r.h / 2.0).min(6.0);
         if kind == Kind::Normal {
             self.plate(r, q, bg);
         } else {
@@ -440,7 +441,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         s
     }
     pub fn segments(&mut self, r: Rect, items: &[(String, bool, Act)]) {
-        self.plate(r, 12.0, self.c.well);
+        self.plate(r, 8.0, self.c.well);
         let (back, ink) = if self.c.edge.is_some() { (self.c.accent, self.c.on_accent) } else { (self.c.raised, self.c.text) };
         // Equal parts, unless one of the texts needs more. Then the others give of what they have to spare.
         let mut left = r.inset(3.0, 3.0);
@@ -453,16 +454,16 @@ impl<'a, 'p> Ui<'a, 'p> {
             let cell = left.cut_left(if fair { even } else { need + spare });
             left.cut_left(3.0);
             if *on {
-                self.p.fill(cell, 9.5, back);
+                self.p.fill(cell, 6.0, back);
             }
             self.center(label, cell.inset(4.0, 0.0), 12.5, if *on { 600 } else { 400 }, if *on { ink } else { self.c.dim });
-            let s = self.spot(cell, label, 9.5, act.clone());
+            let s = self.spot(cell, label, 6.0, act.clone());
             s.role = Role::Radio(*on);
         }
     }
     pub fn field(&mut self, r: Rect, f: Field, placeholder: &str, glyph: Option<char>, size: f32) {
         let on = self.st.field == Some(f);
-        let q = (r.h / 2.0).min(14.0);
+        let q = (r.h / 2.0).min(6.0);
         self.plate(r, q, if on { self.c.raised } else { self.c.well });
         if on && self.c.edge.is_some() {
             self.chosen(r, q, 0.0);
@@ -472,7 +473,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             self.p.icon(gl, a.cut_left(18.0), 15.0, self.c.dim);
             a.cut_left(8.0);
         }
-        let s = self.spot(r, placeholder, 14.0, Act::Field(f));
+        let s = self.spot(r, placeholder, 6.0, Act::Field(f));
         s.role = Role::Field;
         s.glow = None;
         // A plus adds what was typed, like Enter. An input method has to finish its word first.
