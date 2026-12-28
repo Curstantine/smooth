@@ -191,18 +191,16 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
     t.starts_with('#').then(|| smooth_core::color::Color::parse(t)).flatten()
 }
 
-/// Corner radius of the glass.
+/// Corner radius of the glass, matching Windows 11's rounded window corners.
 pub fn radius(st: &State, w: &What, h: f32) -> f32 {
     use smooth_core::config::Island as I;
     match w {
         What::TopBar => 0.0,
-        What::Island(I::Apps) if st.cfg.bar.bar_mode => 18.0,
-        What::Island(_) => (h / 2.0).min(24.0),
-        What::Menu(_) => 18.0,
-        What::Carried(_) => 15.0,
-        What::Tip(_) => 11.0,
-        What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
-        _ => 28.0,
+        What::Island(I::Apps) if st.cfg.bar.bar_mode => 8.0,
+        What::Island(_) => (h / 2.0).min(8.0),
+        What::Menu(_) | What::Carried(_) | What::Widget(_) | What::Weather | What::Windows(_) => 8.0,
+        What::Tip(_) => 6.0,
+        _ => 8.0,
     }
 }
 
