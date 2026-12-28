@@ -3,6 +3,16 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.1
+
+### New
+
+- AI limits now support Antigravity via the `agy` CLI (`agy usage --json`), showing your Gemini 5-hour and weekly limits alongside third-party model group limits. Toggle it under Settings → AI limits.
+
+### Changed
+
+- Reduced corner rounding across panels, islands, menus, widgets, and inner controls to match Windows 11's 8 px rounded window corners.
+
 ## 0.7.0
 
 ### New
