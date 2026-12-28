@@ -3,6 +3,24 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.0
+
+### New
+
+- Bar mode turns the pills into a single full-width, borderless top bar and moves running apps into a bottom dock.
+- In bar mode, the top bar uses a subtle vignette finish and can match the colour of a maximized window or a window reaching the bar, flipping text contrast automatically for readability. Turn this on or off under Settings → Bar.
+- The top bar and bottom dock hide independently, and hovering to reveal the bottom dock only triggers across the width of the dock.
+- Added an option to remove the Start button from the dock.
+- The clock and calendar now open in their own popup, with the timer moved into the calendar popup and Home/Status popups expanding in place.
+- Smooth now ships with a Velopack installer and checks `Curstantine/smooth` for updates.
+
+### Changed
+
+- Softer island shadows, tighter edge margin and reach, removed hover lift, and mirrored bar hide animation.
+- Fixed vertical sizing and alignment of media album cover art in the top bar.
+- Adjusted default app icon size to 24 px and matched clock font size to the date.
+- Removed the Home date and stat subtitles, and right-anchored the Calendar popup on the Status island.
+
 ## 0.6.0
 
 ### New
