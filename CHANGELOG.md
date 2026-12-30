@@ -3,6 +3,21 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.3
+
+### Changed
+
+- Rebased onto upstream Smooth 0.7.1, bringing 40 languages, right-to-left layout, upright bars, left/middle/right bar zones, encrypted clipboard, and all upstream 0.7.0/0.7.1 fixes.
+
+### New
+
+- Bar mode turns the islands into a full-width, borderless top bar and moves running apps into a bottom dock.
+- Adaptive top bar colour matching samples each monitor's wallpaper top edge and foreground window headers with a crisp monochrome palette and drop shadow for readability.
+- AI limits support Antigravity via the `agy` CLI (`agy usage --json`).
+- Clipboard history limits (`items`, `pictures`, `text_kb`, `picture_mb`) and saving sensitive entries are configurable under Settings → Privacy.
+- Reduced corner rounding across panels, islands, cards, buttons, and fields to match Windows 11's 8 px window corners.
+- Smooth ships with a Velopack installer and checks `Curstantine/smooth` for updates.
+
 ## 0.7.2
 
 Only repairs this time, more than 160 of them, and most were sent in by you.
