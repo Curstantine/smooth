@@ -271,6 +271,7 @@ pub struct Overlay {
     held: Option<Held>,
     region: Vec<(i32, i32, i32, i32, i32)>,
     pub side: Side,
+    pub dock_side: Side,
     /// The pill is out without the others, so it takes the middle of the screen.
     alone: bool,
     /// What was out of sight goes to its new place unseen.
@@ -362,6 +363,7 @@ impl Overlay {
             held: None,
             region: vec![],
             side: if covered { Side::Gone } else { Side::Here },
+            dock_side: if covered { Side::Gone } else { Side::Here },
             alone: false,
             unseen: false,
             kept_off: covered,
@@ -379,9 +381,24 @@ impl Overlay {
         }
         Ok(o)
     }
+    pub fn has_dock(&self) -> bool {
+        self.bar.iter().any(|b| b.0 == Island::Apps)
+    }
+    pub fn showing(&self, st: &State, i: Island) -> bool {
+        if st.cfg.bar.bar_mode && i == Island::Apps {
+            self.dock_side.shows(i)
+        } else {
+            self.side.shows(i)
+        }
+    }
+    /// Horizontal pixel span `(left, right)` of the bottom dock on this screen.
+    pub fn dock_bounds(&self) -> Option<(i32, i32)> {
+        let r = self.bar.iter().find(|b| b.0 == Island::Apps)?.1.rect;
+        Some(((r.x * self.scale).floor() as i32, (r.right() * self.scale).ceil() as i32))
+    }
     /// Where the icon of an app rests, in pixels of the desktop.
     pub fn icon(&self, id: &str) -> Option<[i16; 4]> {
-        let bar = self.surface(Slot::Bar(Island::Apps)).filter(|_| self.side.shows(Island::Apps))?;
+        let bar = self.surface(Slot::Bar(Island::Apps)).filter(|_| self.dock_side.shows(Island::Apps) || self.side.shows(Island::Apps))?;
         let r = bar.page.out.sprites.iter().find(|s| s.key == id)?.r.offset(bar.rect.x, bar.rect.y);
         pixels(r, self.scale, (self.m.x, self.m.y))
     }
@@ -742,10 +759,10 @@ impl Overlay {
                         Ok((s, c))
                     };
                     let enter = |s: &Surface, c: &Carrier| -> Result<()> {
-                        if first || slides || !self.side.shows(*i) {
+                        if first || slides || !self.showing(st, *i) {
                             c.stow()?;
                             s.glass.show()?;
-                            if !first && self.side.shows(*i) {
+                            if !first && self.showing(st, *i) {
                                 c.enter(self.away(st, *r, 0.0, 0.5), motion.emerge(0.4), motion.content_out(), motion.content_out())?;
                             }
                             return Ok(());
@@ -1101,16 +1118,22 @@ impl Overlay {
                 _ => (r.left, r.top, r.right - self.spared, r.bottom, 0),
             });
         }
+        if st.cfg.bar.bar_mode && self.dock_side != Side::Here && !self.kept_off {
+            if let Some((l, r)) = self.dock_bounds() {
+                let d = self.strip().min(self.m.h);
+                v.push((l.max(0), self.m.h - d, r.min(self.m.w), self.m.h, 0));
+            }
+        }
         if self.whole(st) {
             let r = self.band_place(st, 0.0);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
-        let resting: Vec<Rect> = self.bar.iter().filter(|b| self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| self.to_the_edge(st, b.0, b.1.rect)).collect();
+        let resting: Vec<Rect> = self.bar.iter().filter(|b| self.showing(st, b.0) && matches!(b.1.what, What::Island(_))).map(|b| self.to_the_edge(st, b.0, b.1.rect)).collect();
         for r in resting {
             let r = px(r, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
-        for s in self.top_bar.as_ref().filter(|_| self.side != Side::Gone).into_iter().chain(self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1)).chain([&self.pop, &self.sheet, &self.note, &self.menu].into_iter().flatten()) {
+        for s in self.top_bar.as_ref().filter(|_| self.side != Side::Gone).into_iter().chain(self.bar.iter().filter(|b| self.showing(st, b.0)).map(|b| &b.1)).chain([&self.pop, &self.sheet, &self.note, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(st, &s.what, (s.rect.w, s.rect.h)) * k) as i32));
         }
@@ -1224,7 +1247,7 @@ impl Overlay {
     pub fn hit(&self, st: &State, x: f32, y: f32) -> Option<(Slot, Option<Place>)> {
         let mut slots = vec![Slot::Menu, Slot::Sheet, Slot::Pop, Slot::Note];
         // An open panel covers its neighbours.
-        let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
+        let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.showing(st, b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
         slots.extend(open.into_iter().chain(rest).map(|b| Slot::Bar(b.0)));
         if self.top_bar.is_some() && self.side != Side::Gone {
             slots.push(Slot::TopBar);
@@ -1354,13 +1377,38 @@ impl Overlay {
         if let Some(s) = &self.top_bar {
             let _ = if side == Side::Gone { s.glass.hide() } else { s.glass.show() };
         }
-        if side == Side::Gone {
+        if side == Side::Gone && !(st.cfg.bar.bar_mode && self.dock_side.shows(Island::Apps)) {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
             self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));
             if !self.kept_off {
                 self.lift_up(self.input);
             }
         } else if was == Side::Gone {
+            self.wake();
+        }
+        self.mask(st);
+    }
+    /// Hide or reveal the bottom dock independently in bar mode.
+    pub fn step_aside_dock(&mut self, st: &State, motion: Motion, side: Side, from: Option<f32>) {
+        let was = std::mem::replace(&mut self.dock_side, side);
+        if was == side {
+            return;
+        }
+        let on = side.shows(Island::Apps);
+        if on == was.shows(Island::Apps) {
+            return;
+        }
+        if let (Some((_, s)), Some((_, c))) = (self.bar.iter().find(|b| b.0 == Island::Apps), self.carriers.iter().find(|c| c.0 == Island::Apps)) {
+            let x = from.unwrap_or(self.ctx.w / 2.0);
+            let pull = ((x - s.rect.cx()) * 0.18).clamp(-80.0, 80.0) * self.scale;
+            let away = Away { x: pull, y: 76.0 * self.scale, scale: 0.72 };
+            let _ = if on {
+                c.enter(away, motion.emerge(0.5), Duration::ZERO, motion.content_out())
+            } else {
+                c.leave(away, motion.retreat(), Duration::ZERO, motion.content_in(), None)
+            };
+        }
+        if on && self.out {
             self.wake();
         }
         self.mask(st);

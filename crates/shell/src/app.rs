@@ -342,10 +342,12 @@ pub struct App {
     /// Screens covered by something that is full screen, and those where a window reaches the bar.
     pub covered: Vec<isize>,
     reached: Vec<isize>,
+    reached_dock: Vec<isize>,
     bar_sample_seq: u64,
     wall_bar_colors: HashMap<isize, Color>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
+    pub revealed_dock: Option<isize>,
     pub game: bool,
     /// Windows is in Xbox mode, which has no place for a taskbar.
     xbox: bool,
@@ -532,9 +534,11 @@ impl App {
             tray_menu: None,
             covered: vec![],
             reached: vec![],
+            reached_dock: vec![],
             bar_sample_seq: 0,
             wall_bar_colors: HashMap::new(),
             revealed: None,
+            revealed_dock: None,
             game: false,
             xbox: false,
             explorer: taskbar::main_bar(),
@@ -1057,6 +1061,11 @@ impl App {
                 if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
                     self.revealed = Some(s.m.id);
                     self.look_around();
+                } else if self.st.cfg.bar.bar_mode {
+                    if let Some(s) = self.screens.iter().find(|s| s.dock_side != Side::Here && s.has_dock() && !self.covered.contains(&s.m.id) && self.at_dock_edge(s)) {
+                        self.revealed_dock = Some(s.m.id);
+                        self.look_around();
+                    }
                 }
             }
             Tick::Hold => self.finger_held(),
@@ -2575,10 +2584,18 @@ impl App {
         let behind = wins::behind_desktop();
         let scaled = wins::scaled();
         self.reached.clear();
+        self.reached_dock.clear();
         for s in &self.screens {
             let reaches = |w: &wins::Win| wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
             if self.st.hide_on(s.m.id) == Hide::Covered && in_sight(&self.st.wins, &behind).any(reaches) {
                 self.reached.push(s.m.id);
+            }
+            if self.st.cfg.bar.bar_mode && self.st.cfg.bar.dock_hide == Hide::Covered {
+                let d = ((views::bar::DOCK_H + crate::layout::DOCK_MARGIN) * s.scale).round() as i32;
+                let dock_area = (s.m.x, s.m.y + s.m.h - d, s.m.x + s.m.w, s.m.y + s.m.h);
+                if in_sight(&self.st.wins, &behind).any(|w| wins::reaches(w.hwnd, s.m.id, dock_area)) {
+                    self.reached_dock.push(s.m.id);
+                }
             }
             // What is in front on that screen decides, not only what has the keyboard.
             let top = in_sight(&self.st.wins, &behind).find(|w| w.monitor == s.m.id).map(|w| w.hwnd);
@@ -2626,6 +2643,15 @@ impl App {
             let busy = self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None) || self.in_tray_menu();
             if !near && !busy {
                 self.revealed = None;
+            } else {
+                self.after(Tick::Look, 400);
+            }
+        }
+        if let Some(m) = self.revealed_dock {
+            let near = !covered.contains(&m) && self.screens.iter().any(|s| s.m.id == m && self.near_dock(s));
+            let busy = self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None) || self.in_tray_menu();
+            if !near && !busy {
+                self.revealed_dock = None;
             } else {
                 self.after(Tick::Look, 400);
             }
@@ -2680,6 +2706,28 @@ impl App {
                 self.screens[n].step_aside(&self.st, self.motion, side, from);
                 self.dirty |= topic::CLOCK;
             }
+            if self.st.cfg.bar.bar_mode {
+                let dock_away = full || self.st.cfg.bar.dock_hide == Hide::Always || self.reached_dock.contains(&id);
+                let s = &self.screens[n];
+                if dock_away && !full && s.dock_side == Side::Here && self.revealed_dock.is_none() && self.near_dock(s) {
+                    self.revealed_dock = Some(id);
+                    self.after(Tick::Look, 400);
+                }
+                let s = &self.screens[n];
+                let dock_panel = self.shown.panel.as_ref().is_some_and(|p| p.monitor == id && matches!(p.what, What::Start | What::Windows(_) | What::Widget(Island::Apps)));
+                let dock_menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id && p.from.y > s.ctx.h / 2.0);
+                let dock_side = if !dock_away || self.revealed_dock == Some(id) || dock_panel || dock_menu {
+                    Side::Here
+                } else {
+                    Side::Gone
+                };
+                if s.dock_side != dock_side {
+                    let from = self.along(&self.screens[n]);
+                    self.screens[n].step_aside_dock(&self.st, self.motion, dock_side, from);
+                }
+            } else if self.screens[n].dock_side != side {
+                self.screens[n].dock_side = side;
+            }
             if pointed {
                 self.after(Tick::Look, 400);
             }
@@ -2720,6 +2768,27 @@ impl App {
     }
     pub fn at_edge(&self, s: &Overlay) -> bool {
         self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0)) && !s.spares(self.pointer())
+    }
+    pub fn at_dock_edge(&self, s: &Overlay) -> bool {
+        let (x, y) = self.pointer();
+        if util::monitor_at(x, y) != s.m.id {
+            return false;
+        }
+        let d = (s.m.y + s.m.h - y).max(0) as f32;
+        if d > (6.0 * s.scale).max(4.0) {
+            return false;
+        }
+        let lx = x - s.m.x;
+        s.dock_bounds().is_some_and(|(l, r)| lx >= l && lx <= r)
+    }
+    fn near_dock(&self, s: &Overlay) -> bool {
+        let (x, y) = self.pointer();
+        if util::monitor_at(x, y) != s.m.id {
+            return false;
+        }
+        let d = (s.m.y + s.m.h - y).max(0) as f32;
+        let lx = x - s.m.x;
+        d < (72.0 + crate::layout::DOCK_MARGIN) * s.scale && s.dock_bounds().is_some_and(|(l, r)| lx >= l - (24.0 * s.scale) as i32 && lx <= r + (24.0 * s.scale) as i32)
     }
     fn near(&self, s: &Overlay) -> bool {
         // The pill of an upright bar can be much deeper than the others.
