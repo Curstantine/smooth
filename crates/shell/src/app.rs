@@ -1991,9 +1991,13 @@ impl App {
             Msg::BarColors(seq, cols) => {
                 if seq == self.bar_sample_seq && self.st.cfg.bar.bar_mode && self.st.cfg.bar.match_window {
                     for (mon, matched) in cols {
-                        if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == mon) {
+                        if let Some(idx) = self.screens.iter().position(|s| s.m.id == mon) {
+                            let h = self.screens[idx].ctx.h;
+                            if self.bar_obscured(mon, h) {
+                                continue;
+                            }
                             let bg = matched.or_else(|| self.wall_bar_colors.get(&mon).copied());
-                            let _ = s.set_top_bar_color(&self.st, self.motion, bg, matched);
+                            let _ = self.screens[idx].set_top_bar_color(&self.st, self.motion, bg, matched);
                         }
                     }
                 }
@@ -2120,6 +2124,11 @@ impl App {
         }
     }
 
+    fn bar_obscured(&self, mon: isize, h: f32) -> bool {
+        self.shown.panel.as_ref().is_some_and(|p| p.monitor == mon && !in_the_middle(&p.what) && !matches!(p.what, What::Start | What::Windows(_) | What::Widget(Island::Apps)))
+            || self.shown.menu.as_ref().is_some_and(|p| p.monitor == mon && p.from.y <= h / 2.0)
+    }
+
     fn sample_bar_colors(&mut self) {
         let active = wins::foreground();
         let front = if self.index(active).is_some() { self.before } else { active };
@@ -2127,7 +2136,7 @@ impl App {
         let mut reqs = Vec::new();
         let mut fallback = Vec::new();
         for s in &self.screens {
-            if s.side == Side::Gone || self.covered.contains(&s.m.id) {
+            if s.side == Side::Gone || self.covered.contains(&s.m.id) || self.bar_obscured(s.m.id, s.ctx.h) {
                 continue;
             }
             let mon = (s.m.x, s.m.y, s.m.x + s.m.w, s.m.y + s.m.h);
