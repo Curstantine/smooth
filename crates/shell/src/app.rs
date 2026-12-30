@@ -797,8 +797,7 @@ impl App {
         self.visible
             && self.screens.iter().any(|s| {
                 s.side == Side::Here
-                    && (s.bar.iter().any(|b| which(b.0))
-                        || (self.st.cfg.bar.bar_mode && s.surface(Slot::TopBar).is_some() && self.st.islands_on(s.m.id).any(|i| i != Island::Apps && which(i))))
+                    && (s.bar.iter().any(|b| which(b.0)) || (self.st.cfg.bar.bar_mode && s.surface(Slot::TopBar).is_some() && self.st.islands_on(s.m.id).any(|i| i != Island::Apps && which(i))))
             })
     }
     /// Start and stop whatever costs something, depending on what is on show.
@@ -1935,22 +1934,20 @@ impl App {
                     self.dirty |= topic::UPDATE;
                 }
             }
-            Msg::Updated(Ok(())) => {
-                match crate::update::apply(self.run.trial) {
-                    Ok(()) => {
-                        self.st.update.stage = Stage::Ready;
-                        self.dirty |= topic::UPDATE;
-                        self.quit();
-                    }
-                    Err(e) => {
-                        if self.panel() != Some(&What::Update) {
-                            self.say(tr("That did not work"), &e);
-                        }
-                        self.st.update.stage = Stage::Failed(e);
-                        self.dirty |= topic::UPDATE;
-                    }
+            Msg::Updated(Ok(())) => match crate::update::apply(self.run.trial) {
+                Ok(()) => {
+                    self.st.update.stage = Stage::Ready;
+                    self.dirty |= topic::UPDATE;
+                    self.quit();
                 }
-            }
+                Err(e) => {
+                    if self.panel() != Some(&What::Update) {
+                        self.say(tr("That did not work"), &e);
+                    }
+                    self.st.update.stage = Stage::Failed(e);
+                    self.dirty |= topic::UPDATE;
+                }
+            },
             Msg::Updated(Err(e)) => {
                 if self.panel() != Some(&What::Update) {
                     self.say(tr("That did not work"), &e);
@@ -2144,11 +2141,7 @@ impl App {
             let hit = (front != 0 && self.index(front).is_none() && !behind.contains(&front))
                 .then(|| wins::top_strip_sample(front, s.m.id, mon, top_h, s.scale))
                 .flatten()
-                .or_else(|| {
-                    in_sight(&self.st.wins, &behind)
-                        .filter(|w| w.monitor == s.m.id && self.index(w.hwnd).is_none())
-                        .find_map(|w| wins::top_strip_sample(w.hwnd, s.m.id, mon, top_h, s.scale))
-                });
+                .or_else(|| in_sight(&self.st.wins, &behind).filter(|w| w.monitor == s.m.id && self.index(w.hwnd).is_none()).find_map(|w| wins::top_strip_sample(w.hwnd, s.m.id, mon, top_h, s.scale)));
             if let Some(strip) = hit {
                 reqs.push((s.m.id, strip));
             } else {
@@ -2731,11 +2724,7 @@ impl App {
                 let s = &self.screens[n];
                 let dock_panel = self.shown.panel.as_ref().is_some_and(|p| p.monitor == id && matches!(p.what, What::Start | What::Windows(_) | What::Widget(Island::Apps)));
                 let dock_menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id && p.from.y > s.ctx.h / 2.0);
-                let dock_side = if !dock_away || self.revealed_dock == Some(id) || dock_panel || dock_menu {
-                    Side::Here
-                } else {
-                    Side::Gone
-                };
+                let dock_side = if !dock_away || self.revealed_dock == Some(id) || dock_panel || dock_menu { Side::Here } else { Side::Gone };
                 if s.dock_side != dock_side {
                     let from = self.along(&self.screens[n]);
                     self.screens[n].step_aside_dock(&self.st, self.motion, dock_side, from);

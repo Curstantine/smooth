@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.5
+
+### Fixed
+
+- Skipped top-bar colour sampling (and ignored in-flight results) while a top-bar panel or menu is open so clicking an island no longer changes the bar colour.
+- Fixed `cargo fmt` formatting across the workspace so CI checks pass.
+- Fixed the Discord announcement `out/notes.md` path in the release workflow.
+
 ## 0.7.4
 
 ### Fixed

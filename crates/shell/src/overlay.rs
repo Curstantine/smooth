@@ -660,11 +660,8 @@ impl Overlay {
         let owner = |w: &What| grows_from(st, w).filter(|o| st.islands_on(self.m.id).any(|i| i == *o));
         let grown = panel.as_ref().and_then(|p| Some((owner(&p.what)?, views::size(st, &sh, self.ctx, &p.what))));
         let edge = self.edge;
-        let mut places = if st.cfg.bar.bar_mode {
-            layout::dock_rect(st, &sh, &mut self.ctx).into_iter().map(|r| (Island::Apps, r)).collect()
-        } else {
-            arrange(st, &sh, &mut self.ctx, panel.as_ref(), grown)
-        };
+        let mut places =
+            if st.cfg.bar.bar_mode { layout::dock_rect(st, &sh, &mut self.ctx).into_iter().map(|r| (Island::Apps, r)).collect() } else { arrange(st, &sh, &mut self.ctx, panel.as_ref(), grown) };
         // Adding a pin changes the width of the whole bar. Keep the switches under the pointer.
         if let Some(what @ What::Quick(Quick::Tray | Quick::Main)) = panel.as_ref().map(|p| &p.what) {
             if let Some(x) = self.surface(Slot::Bar(Island::Status)).filter(|s| s.what == *what).map(|s| s.rect.x) {
@@ -1133,7 +1130,14 @@ impl Overlay {
             let r = px(r, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
-        for s in self.top_bar.as_ref().filter(|_| self.side != Side::Gone).into_iter().chain(self.bar.iter().filter(|b| self.showing(st, b.0)).map(|b| &b.1)).chain([&self.pop, &self.sheet, &self.note, &self.menu].into_iter().flatten()) {
+        for s in self
+            .top_bar
+            .as_ref()
+            .filter(|_| self.side != Side::Gone)
+            .into_iter()
+            .chain(self.bar.iter().filter(|b| self.showing(st, b.0)).map(|b| &b.1))
+            .chain([&self.pop, &self.sheet, &self.note, &self.menu].into_iter().flatten())
+        {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(st, &s.what, (s.rect.w, s.rect.h)) * k) as i32));
         }
@@ -1402,11 +1406,7 @@ impl Overlay {
             let x = from.unwrap_or(self.ctx.w / 2.0);
             let pull = ((x - s.rect.cx()) * 0.18).clamp(-80.0, 80.0) * self.scale;
             let away = Away { x: pull, y: 76.0 * self.scale, scale: 0.72 };
-            let _ = if on {
-                c.enter(away, motion.emerge(0.5), Duration::ZERO, motion.content_out())
-            } else {
-                c.leave(away, motion.retreat(), Duration::ZERO, motion.content_in(), None)
-            };
+            let _ = if on { c.enter(away, motion.emerge(0.5), Duration::ZERO, motion.content_out()) } else { c.leave(away, motion.retreat(), Duration::ZERO, motion.content_in(), None) };
         }
         if on && self.out {
             self.wake();
