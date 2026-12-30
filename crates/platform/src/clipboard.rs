@@ -126,12 +126,17 @@ pub fn reader() -> isize {
 /// open, before copying or decoding a potentially large bitmap. Zero is unknown.
 /// Nobody tells twice, so this waits up to two seconds for its turn: not for the thread with the windows.
 pub fn read_changed(owner: isize, last: &mut u32) -> Option<Clip> {
+    read_changed_with(owner, last, false)
+}
+
+/// Like `read_changed`, optionally allowing items marked as sensitive by password managers.
+pub fn read_changed_with(owner: isize, last: &mut u32, allow_sensitive: bool) -> Option<Clip> {
     clipboard_read::changed(
         last,
         || unsafe { GetClipboardSequenceNumber() },
         || Open::within(owner, 400),
         || {
-            if secret() {
+            if !allow_sensitive && secret() {
                 None
             } else {
                 read_open()

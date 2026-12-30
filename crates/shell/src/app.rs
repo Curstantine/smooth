@@ -278,7 +278,7 @@ pub struct Services {
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
     pub stats: Sender<Option<stats::Ask>>,
-    pub clips: Sender<()>,
+    pub clips: Sender<bool>,
     pub loader: Loader,
 }
 impl Services {
@@ -1331,7 +1331,7 @@ impl App {
             Ev::Shell(code, h) => self.shell(code, h),
             Ev::Clipboard => {
                 if self.st.cfg.feeds.clipboard {
-                    let _ = self.to.clips.send(());
+                    let _ = self.to.clips.send(self.st.cfg.clipboard.sensitive);
                 }
             }
             Ev::Settings(what) => {
@@ -3797,7 +3797,13 @@ impl App {
         if was.pill != now.pill {
             self.lyrics();
         }
-        self.st.stash.most = Some(now.feeds.remember);
+        self.st.stash.most = Some(now.clipboard.items);
+        if was.clipboard != now.clipboard {
+            let gone = self.st.stash.trim_to(now.clipboard.limits());
+            if !gone.is_empty() {
+                self.forget_pictures(gone);
+            }
+        }
         if was.weather.town != now.weather.town {
             self.st.weather = None;
             self.st.towns.clear();
