@@ -3,6 +3,19 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.4
+
+### Fixed
+
+- Fixed bar mode click regions so top-bar clicks register and the bottom dock no longer blocks clicks across the screen.
+- Fixed bar mode panels and menus to open as floating popovers cleared from both the top bar and bottom dock.
+- Fixed bar mode CPU, memory, disk, GPU, network, and Status clock seconds polling.
+- Fixed notifications in bar mode's 40 px top bar with a compact single-line layout so text is no longer cut off.
+- Fixed adaptive top-bar colour responsiveness, debounced minor jitter, ignored desktop/shell windows when sampling, and kept the bar matched to the topmost visible touching window on each monitor.
+- Restored independent bottom dock auto-hide (`bar.dock_hide`) with hover reveal scoped to the dock's width.
+- Applied `bar.bar_mode`, `bar.match_window`, and `bar.dock_hide` changes immediately on config reload.
+- Restored top-bar text drop shadows over dark translucent wallpapers, `26×26` media cover sizing, and aligned dock app slot sizing.
+
 ## 0.7.3
 
 ### Changed
