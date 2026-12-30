@@ -1256,7 +1256,12 @@ impl App {
                 self.look_at_keyboard();
                 self.after(Tick::Display, 400);
             }
-            Ev::Display => self.after(Tick::Display, 400),
+            Ev::Display => {
+                if self.st.cfg.bar.bar_mode && self.st.cfg.bar.match_window {
+                    self.after(Tick::BarColor, 500);
+                }
+                self.after(Tick::Display, 400);
+            }
             Ev::Plugged => self.after(Tick::Drives, 500),
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
@@ -1547,6 +1552,9 @@ impl App {
                 self.st.blinking.remove(id);
             }
             self.dirty |= topic::APPS;
+            if self.st.cfg.bar.bar_mode && self.st.cfg.bar.match_window {
+                self.after(Tick::BarColor, 180);
+            }
         }
         // The time goes to the browser, not to a profile that may be gone tomorrow.
         self.used.0 = self.st.owner.get(&h).map(|id| self.st.profile(id).map_or(id, |p| &p.app).clone()).unwrap_or_default();

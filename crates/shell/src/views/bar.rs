@@ -1333,10 +1333,12 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                 });
             }
             f.gap(8.0);
-            f.add(30.0, |ui, r| {
-                let r = r.center(30.0, 30.0);
+            let cover = if f.top_bar { 26.0 } else { 30.0 };
+            let round = if f.top_bar { 6.0 } else { 9.0 };
+            f.add(cover, |ui, r| {
+                let r = r.center(cover, cover);
                 match &st.cover {
-                    Some(k) => ui.p.image(&k.1, r, 9.0, 1.0),
+                    Some(k) => ui.p.image(&k.1, r, round, 1.0),
                     None => ui.picture(&IconRef::App(t.app.clone()), r),
                 }
             });
@@ -1584,10 +1586,12 @@ fn brief(f: &mut Flow, st: &State, what: Pill) {
         Pill::Media => {
             let Some(t) = &st.track else { return };
             f.gap(8.0);
-            f.add(30.0, |ui, r| {
-                let r = r.center(30.0, 30.0);
+            let cover = if f.top_bar { 26.0 } else { 30.0 };
+            let round = if f.top_bar { 6.0 } else { 9.0 };
+            f.add(cover, |ui, r| {
+                let r = r.center(cover, cover);
                 match &st.cover {
-                    Some(k) => ui.p.image(&k.1, r, 9.0, 1.0),
+                    Some(k) => ui.p.image(&k.1, r, round, 1.0),
                     None => ui.picture(&IconRef::App(t.app.clone()), r),
                 }
             });

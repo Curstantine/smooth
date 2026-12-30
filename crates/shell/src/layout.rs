@@ -262,7 +262,19 @@ fn within(ctx: Ctx, r: Rect) -> Rect {
     rect(near(r.x, ctx.w - r.w), near(r.y, ctx.h - r.h), r.w, r.h)
 }
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
-    let (edge, inset) = (st.cfg.bar.edge, inset(st, ctx.monitor));
+    popover_on(st, ctx, from, size, st.cfg.bar.bar_edge())
+}
+pub fn popover_on(st: &State, ctx: Ctx, from: Rect, size: (f32, f32), edge: Edge) -> Rect {
+    if st.cfg.bar.bar_mode {
+        let top_clear = bar::H + 8.0;
+        let bot_clear = DOCK_MARGIN + bar::DOCK_H + 10.0;
+        let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
+        let h = size.1.min((ctx.h - top_clear - bot_clear).max(1.0));
+        let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
+        let y = if edge == Edge::Bottom { ctx.h - bot_clear - h } else { top_clear };
+        return rect(x, y, w, h);
+    }
+    let inset = inset(st, ctx.monitor);
     let ((width, height), (len, deep)) = (edge.turn((ctx.w, ctx.h)), edge.turn(size));
     let len = len.min((width - 2.0 * MARGIN).max(1.0));
     let deep = deep.min((height - inset - MARGIN).max(1.0));
@@ -272,13 +284,32 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
 
 /// A panel of size `s` that floats next to `from`, away from the edge.
 pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect {
-    let (edge, screen) = (st.cfg.bar.edge, (ctx.w, ctx.h));
+    above_edge(st, ctx, from, s, gap, st.cfg.bar.bar_edge())
+}
+pub fn above_edge(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32, edge: Edge) -> Rect {
+    if st.cfg.bar.bar_mode {
+        let x = (from.cx() - s.0 / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));
+        let dock_top = ctx.h - DOCK_MARGIN - bar::DOCK_H;
+        let y = if edge == Edge::Bottom { from.y.min(dock_top) - gap - s.1 } else { from.bottom().max(bar::H) + gap };
+        return rect(x, y.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1);
+    }
+    let screen = (ctx.w, ctx.h);
     let (from, (len, deep)) = (edge.seat(screen, from), edge.turn(s));
     let off = from.far().max(st.cfg.bar.distance + bar::PILL_H - 3.0) + gap;
     within(ctx, edge.place(screen, Seat { at: from.middle() - len / 2.0, len, off, deep }))
 }
 /// A menu at a point: beside the pointer, where one reads on, or next to the bar, never off the screen.
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
+    if st.cfg.bar.bar_mode {
+        if y <= bar::H + 4.0 {
+            return above_edge(st, ctx, rect(x, bar::H, 0.0, 0.0), s, 4.0, Edge::Top);
+        }
+        let dock_top = ctx.h - DOCK_MARGIN - bar::DOCK_H;
+        if y >= dock_top - 4.0 {
+            return above_edge(st, ctx, rect(x, dock_top, 0.0, 0.0), s, 4.0, Edge::Bottom);
+        }
+        return within(ctx, rect(if st.rtl { x - s.0 } else { x }, if y + s.1 > ctx.h - MARGIN { y - s.1 } else { y }, s.0, s.1));
+    }
     let (edge, screen) = (st.cfg.bar.edge, (ctx.w, ctx.h));
     let point = edge.seat(screen, rect(x, y, 0.0, 0.0));
     if point.off < strip(st) {
