@@ -876,7 +876,12 @@ impl App {
     /// Can one of these islands be seen on some screen? One that found no room there cannot. Next to a game it can, on
     /// another screen.
     fn shows(&self, which: impl Fn(Island) -> bool) -> bool {
-        self.visible && self.screens.iter().any(|s| s.side == Side::Here && s.bar.iter().any(|b| which(b.0)))
+        self.visible
+            && self.screens.iter().any(|s| {
+                s.side == Side::Here
+                    && (s.bar.iter().any(|b| which(b.0))
+                        || (self.st.cfg.bar.bar_mode && s.surface(Slot::TopBar).is_some() && self.st.islands_on(s.m.id).any(|i| i != Island::Apps && which(i))))
+            })
     }
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
@@ -1718,7 +1723,8 @@ impl App {
             }
             self.dirty |= topic::APPS;
             if self.st.cfg.bar.bar_mode && self.st.cfg.bar.match_window {
-                self.after(Tick::BarColor, 180);
+                self.sample_bar_colors();
+                self.after(Tick::BarColor, 260);
             }
         } else if cleared {
             self.dirty |= topic::APPS;
@@ -2845,6 +2851,9 @@ impl App {
             self.close(false);
         }
         self.aside();
+        if self.st.cfg.bar.bar_mode && self.st.cfg.bar.match_window {
+            self.sample_bar_colors();
+        }
     }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {

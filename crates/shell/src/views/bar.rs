@@ -1462,6 +1462,31 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
         Pill::Toast => {
             let Some(t @ Toast { note: n, to, .. }) = &st.toast else { return };
             let file = if let To::File(p) = to { Some(p) } else { None };
+            if f.top_bar {
+                f.gap(10.0);
+                f.add(22.0, |ui, r| super::note::face(ui, t, r.center(22.0, 22.0)));
+                f.gap(8.0);
+                let head = if n.title.is_empty() { n.app.as_str() } else { n.title.as_str() };
+                let body = n.body.replace('\n', " · ");
+                let text = if body.is_empty() { head.to_string() } else { format!("{head} · {body}") };
+                let w = f.sh.measure(&text, 12.5, 500, None).0.clamp(100.0, 320.0).ceil() + 2.0;
+                f.add(w, |ui, r| ui.text(&text, r, 12.5, 500, c.text));
+                f.gap(6.0);
+                if let Some(p) = file {
+                    f.add(24.0, |ui, r| {
+                        ui.icon_button(r.center(24.0, 24.0), g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()));
+                    });
+                }
+                if let Some((label, name, act, w)) = super::note::extra(f.sh, t) {
+                    f.add(w, |ui, r| ui.button(r.center(w, 24.0), None, &label, Kind::Normal, act).label = name.into());
+                    f.gap(4.0);
+                }
+                f.add(24.0, |ui, r| {
+                    ui.icon_button(r.center(24.0, 24.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+                });
+                f.gap(8.0);
+                return;
+            }
             f.gap(16.0);
             f.add(32.0, |ui, r| super::note::face(ui, t, r));
             f.gap(13.0);
