@@ -705,6 +705,9 @@ pub fn fills(h: isize, monitor: isize) -> bool {
 pub fn top_strip_sample(h: isize, monitor: isize, (ml, mt, mr, mb): (i32, i32, i32, i32), top_h: i32, scale: f32) -> Option<(i32, i32, i32, i32)> {
     unsafe {
         let w = hwnd(h);
+        if matches!(class(w).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Shell_SystemDialogProxy" | "XamlExplorerHostIslandWindow" | "MultitaskingViewFrame") {
+            return None;
+        }
         if !IsWindowVisible(w).as_bool() || IsIconic(w).as_bool() {
             return None;
         }
