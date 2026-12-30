@@ -65,7 +65,7 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 }
 /// Whether a panel that could grow out of an island opens beside the bar instead. Start can do so on its own.
 pub fn floats(st: &State, w: &What) -> bool {
-    panel_owner(w).is_some() && (st.cfg.bar.floats() || *w == What::Start && st.cfg.search.start_at != StartAt::Pill)
+    panel_owner(w).is_some() && (st.cfg.bar.bar_mode || st.cfg.bar.floats() || *w == What::Start && st.cfg.search.start_at != StartAt::Pill)
 }
 
 /// The island that normally expands, even when the panel is set to float.
@@ -433,13 +433,32 @@ impl Overlay {
     }
     /// Update the adaptive top-bar background/matched tint and repaint only when contrast polarity changes.
     pub fn set_top_bar_color(&mut self, st: &State, motion: Motion, bg: Option<Color>, matched: Option<Color>) -> Result<()> {
+        let same_bg = match (self.top_bar_bg, bg) {
+            (Some(a), Some(b)) => smooth_core::color::color_close(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        let same_match = match (self.top_bar_matched, matched) {
+            (Some(a), Some(b)) => smooth_core::color::color_close(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if same_bg && same_match {
+            return Ok(());
+        }
         let old_pal = self.top_bar_pal(st);
-        self.top_bar_bg = bg;
-        self.top_bar_matched = matched;
+        if !same_bg {
+            self.top_bar_bg = bg;
+        }
+        if !same_match {
+            self.top_bar_matched = matched;
+        }
         let new_pal = self.top_bar_pal(st);
         if let Some(s) = self.top_bar.as_mut() {
-            s.glass.match_color(matched, if motion.reduced { Duration::ZERO } else { Duration::from_millis(180) })?;
-            if old_pal != new_pal {
+            if !same_match {
+                s.glass.match_color(matched, if motion.reduced { Duration::ZERO } else { Duration::from_millis(180) })?;
+            }
+            if old_pal.dark != new_pal.dark || old_pal.text != new_pal.text || old_pal.dim != new_pal.dim {
                 let cx = Cx { gfx: &self.gfx, st, pal: new_pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
                 s.redo(&cx, &self.style)?;
             }
@@ -1087,7 +1106,7 @@ impl Overlay {
             let r = px(r, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
-        for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.note, &self.menu].into_iter().flatten()) {
+        for s in self.top_bar.as_ref().filter(|_| self.side != Side::Gone).into_iter().chain(self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1)).chain([&self.pop, &self.sheet, &self.note, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(st, &s.what, (s.rect.w, s.rect.h)) * k) as i32));
         }
@@ -1106,10 +1125,11 @@ impl Overlay {
     /// too: the edge is easy to hit, and the pointer is there when it has called the bar. The first and the last one
     /// have all of their corner.
     fn to_the_edge(&self, st: &State, i: Island, r: Rect) -> Rect {
-        let (screen, margin) = ((self.ctx.w, self.ctx.h), st.cfg.bar.distance + 1.0);
-        let (s, whole) = (self.seat(r), self.edge.turn(screen).0);
+        let edge = st.cfg.bar.island_edge(i);
+        let (screen, margin) = ((self.ctx.w, self.ctx.h), if st.cfg.bar.bar_mode && i == Island::Apps { layout::DOCK_MARGIN + 1.0 } else { st.cfg.bar.distance + 1.0 });
+        let (s, whole) = (edge.seat(screen, r), edge.turn(screen).0);
         let (mut from, mut to, mut deep) = (s.at, s.end(), s.off + s.deep / 2.0);
-        if i == Island::Pill && self.edge.upright() {
+        if i == Island::Pill && edge.upright() {
             // All of its place in the column, or the pill would lie down and get up again under a pointer that is still.
             let half = views::bar::pill_slot(st, &self.gfx.shared) / 2.0;
             (from, to, deep) = (from.min(s.middle() - half), to.max(s.middle() + half), s.off.min(st.cfg.bar.distance) + views::bar::PILL_H);
@@ -1120,12 +1140,17 @@ impl Overlay {
         if to > whole - margin {
             to = whole;
         }
-        self.edge.place(screen, Seat { at: from, len: to - from, off: 0.0, deep })
+        edge.place(screen, Seat { at: from, len: to - from, off: 0.0, deep })
     }
 
     /// The places whose list changed under its chrome since anyone asked.
     pub fn swapped(&mut self) -> Vec<Slot> {
         let mut out = vec![];
+        if let Some(s) = self.top_bar.as_mut() {
+            if std::mem::take(&mut s.swapped) {
+                out.push(Slot::TopBar);
+            }
+        }
         for (i, s) in &mut self.bar {
             if std::mem::take(&mut s.swapped) {
                 out.push(Slot::Bar(*i));
@@ -1208,10 +1233,11 @@ impl Overlay {
                     return None;
                 }
                 // Out in the corner it is the button next to it that is meant.
-                let ((at, _), (len, deep)) = (self.edge.turn((x - f.rect.x, y - f.rect.y)), self.edge.turn((f.rect.w, f.rect.h)));
-                let inside = if self.edge.upright() { deep.min(views::bar::PILL_H) } else { deep } / 2.0;
+                let edge = st.cfg.bar.island_edge(i);
+                let ((at, _), (len, deep)) = (edge.turn((x - f.rect.x, y - f.rect.y)), edge.turn((f.rect.w, f.rect.h)));
+                let inside = if edge.upright() { deep.min(views::bar::PILL_H) } else { deep } / 2.0;
                 let at = if (0.0..len).contains(&at) { at } else { at.clamp(inside, (len - inside).max(inside)) };
-                let r = self.edge.place((f.rect.w, f.rect.h), Seat { at, off: inside, ..Default::default() });
+                let r = edge.place((f.rect.w, f.rect.h), Seat { at, off: inside, ..Default::default() });
                 Some((r.x, r.y))
             };
             let (lx, ly) = f.local(x, y).or_else(below)?;

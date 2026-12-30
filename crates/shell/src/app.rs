@@ -2099,24 +2099,34 @@ impl App {
 
     fn sample_bar_colors(&mut self) {
         let active = wins::foreground();
+        let front = if self.index(active).is_some() { self.before } else { active };
         let mut reqs = Vec::new();
+        let mut fallback = Vec::new();
         for s in &self.screens {
-            if s.side == Side::Gone {
+            if s.side == Side::Gone || self.covered.contains(&s.m.id) {
                 continue;
             }
             let mon = (s.m.x, s.m.y, s.m.x + s.m.w, s.m.y + s.m.h);
             let top_h = (views::bar::H * s.scale).round() as i32;
-            let hit = (active != 0 && self.index(active).is_none())
-                .then(|| wins::top_strip_sample(active, s.m.id, mon, top_h, s.scale))
+            let hit = (front != 0 && self.index(front).is_none())
+                .then(|| wins::top_strip_sample(front, s.m.id, mon, top_h, s.scale))
                 .flatten();
             if let Some(strip) = hit {
                 reqs.push((s.m.id, strip));
             } else {
-                reqs.push((s.m.id, (0, 0, 0, 0)));
+                fallback.push(s.m.id);
             }
         }
-        self.bar_sample_seq += 1;
-        let _ = self.to.bar_color.send((self.bar_sample_seq, reqs));
+        for mon in fallback {
+            if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == mon) {
+                let bg = self.wall_bar_colors.get(&mon).copied();
+                let _ = s.set_top_bar_color(&self.st, self.motion, bg, None);
+            }
+        }
+        if !reqs.is_empty() {
+            self.bar_sample_seq = self.bar_sample_seq.wrapping_add(1);
+            let _ = self.to.bar_color.send((self.bar_sample_seq, reqs));
+        }
     }
 
     /// The screens that get a bar. Notes on the way which ones there are to choose from.
