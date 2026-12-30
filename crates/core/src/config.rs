@@ -1961,6 +1961,17 @@ mod tests {
         assert_eq!(Engine::KNOWN.len() + 1, Engine::ALL.len());
     }
     #[test]
+    fn clipboard_settings_default_clamp_and_round_trip() {
+        let def = Config::default();
+        assert_eq!(def.clipboard.limits(), crate::stash::Limits::default());
+        assert!(!def.clipboard.sensitive);
+        let c = Config::parse("[clipboard]\nitems = 0\npictures = 99999\ntext_kb = 1\npicture_mb = 50000\nsensitive = true\n");
+        assert_eq!((c.clipboard.items, c.clipboard.pictures, c.clipboard.text_kb, c.clipboard.picture_mb, c.clipboard.sensitive), (1, 5_000, 10, 10_000, true));
+        let custom = Config::parse("[clipboard]\nitems = 250\npictures = 80\ntext_kb = 3000\npicture_mb = 750\nsensitive = true\n");
+        assert_eq!(Config::parse(&toml::to_string_pretty(&custom).unwrap()), custom);
+        assert_eq!(custom.clipboard.limits(), crate::stash::Limits { pictures: 80, others: 250, picture_bytes: 750_000_000, text_bytes: 3_000_000 });
+    }
+    #[test]
     fn values_are_clamped() {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));

@@ -498,4 +498,88 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn top_bar_tint_is_lighter_and_progressive() {
+        let accent = rgb(0x3b82f6);
+        for dark in [true, false] {
+            let expected_rgb = if dark { (Color::BLACK.r, Color::BLACK.g, Color::BLACK.b) } else { (Color::WHITE.r, Color::WHITE.g, Color::WHITE.b) };
+            let mut prev_peak = 0.0;
+            for strength in [0.3, 0.62, 0.95] {
+                let p = Palette::new(dark, accent, strength);
+                assert_eq!(p.bar[0].0, 0.0);
+                assert_eq!(p.bar[4].0, 1.0);
+                assert_eq!(p.bar[4].1.a, 0.0);
+                for w in p.bar.windows(2) {
+                    assert!(w[0].0 < w[1].0, "offsets must strictly increase");
+                    assert!(w[0].1.a > w[1].1.a, "alphas must strictly decrease");
+                }
+                for (_, c) in p.bar {
+                    assert_eq!((c.r, c.g, c.b), expected_rgb, "vignette stops must keep pure black/white RGB");
+                }
+                assert!(p.bar[0].1.a < p.tint.0.a, "bar must be lighter than glass tint");
+                assert!(p.bar[0].1.a > prev_peak, "peak alpha must increase with strength");
+                prev_peak = p.bar[0].1.a;
+            }
+        }
+    }
+    #[test]
+    fn dominant_bar_color_extracts_header_and_ignores_outliers() {
+        assert_eq!(dominant_bar_color(&[]), None);
+        let px = |hex: u32, n: usize| [hex as u8, (hex >> 8) as u8, (hex >> 16) as u8, 255].repeat(n);
+        let solid = dominant_bar_color(&px(0x1e1e1e, 128)).unwrap();
+        assert_eq!(solid.hex(), "#1e1e1e");
+
+        let mut noisy = px(0x202124, 85);
+        noisy.extend(px(0xffffff, 10));
+        noisy.extend(px(0xff3366, 5));
+        let found = dominant_bar_color(&noisy).unwrap();
+        assert!(color_close(found, rgb(0x202124)), "got {}", found.hex());
+
+        let mut grad = Vec::with_capacity(64 * 4);
+        for i in 0..64u8 {
+            let v = 0x30 + (i / 16);
+            grad.extend_from_slice(&[v, v, v, 255]);
+        }
+        let avg = dominant_bar_color(&grad).unwrap();
+        assert!(color_close(avg, rgb(0x313131)), "got {}", avg.hex());
+    }
+    #[test]
+    fn palette_for_bg_keeps_contrast_across_backgrounds() {
+        let mut bgs: Vec<Color> = (0u8..=255).step_by(5).map(|v| rgb(((v as u32) << 16) | ((v as u32) << 8) | v as u32)).collect();
+        for v in 0x70u8..=0x85 {
+            bgs.push(rgb(((v as u32) << 16) | ((v as u32) << 8) | v as u32));
+        }
+        for hex in [0x2b579a, 0x217346, 0xfacc15, 0xdc2626, 0x22d3ee, 0x6d28d9, 0x1e1e1e, 0xf3f3f3] {
+            bgs.push(rgb(hex));
+        }
+        for bg in bgs {
+            for accent_hex in [0x3b82f6, 0x22c55e, 0xfacc15, 0x7aa2f7] {
+                let p = Palette::for_bg(bg, rgb(accent_hex), 0.7);
+                assert!(p.text.contrast(bg) >= 4.5, "text contrast on {} with accent #{accent_hex:06x}: {}", bg.hex(), p.text.contrast(bg));
+                assert_eq!(p.accent, p.text, "accent must stay monochrome on top bar");
+                assert!(p.dim.a >= 0.80, "dim alpha too low on {}: {}", bg.hex(), p.dim.a);
+                assert!(p.good.contrast(bg) >= 3.5, "good contrast on {}: {}", bg.hex(), p.good.contrast(bg));
+                assert!(p.warn.contrast(bg) >= 3.5, "warn contrast on {}: {}", bg.hex(), p.warn.contrast(bg));
+                assert!(p.bad.contrast(bg) >= 3.5, "bad contrast on {}: {}", bg.hex(), p.bad.contrast(bg));
+            }
+        }
+        let dark_pal = Palette::for_bg(rgb(0x1e1e1e), rgb(0x7aa2f7), 0.7);
+        assert_eq!(dark_pal.text, Color::WHITE);
+        let light_pal = Palette::for_bg(rgb(0xf3f3f3), rgb(0x7aa2f7), 0.7);
+        assert_eq!(light_pal.text, rgb(0x16161a));
+    }
+    #[test]
+    fn top_strip_color_samples_only_top_rows() {
+        assert_eq!(top_strip_color(&[], 0, 0, 0.1), None);
+        assert_eq!(top_strip_color(&[0; 16], 20, 20, 0.1), None);
+        let mut bgra = Vec::with_capacity(20 * 20 * 4);
+        for y in 0..20 {
+            let v = if y < 2 { 255u8 } else { 0u8 };
+            for _ in 0..20 {
+                bgra.extend_from_slice(&[v, v, v, 255]);
+            }
+        }
+        let c = top_strip_color(&bgra, 20, 20, 0.1).unwrap();
+        assert_eq!(c.hex(), "#ffffff");
+    }
 }
