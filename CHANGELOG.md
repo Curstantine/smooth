@@ -3,6 +3,18 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.2
+
+### New
+
+- Clipboard history limits are now configurable under Settings → Privacy → Clipboard: choose how many text/file entries and pictures to keep, set text and picture storage caps, and optionally save items marked as sensitive by password managers.
+
+### Changed
+
+- In bar mode, the top bar now samples each monitor's wallpaper top edge as well as matched window headers to adapt text polarity and contrast automatically.
+- Switched bar mode's top bar to a crisp monochrome, high-opacity palette (keeping privacy and alert indicators coloured) and added a subtle drop shadow behind white text over translucent wallpapers.
+- Added missing translations across all 16 languages for Setup updates, Antigravity, and the new clipboard settings.
+
 ## 0.7.1
 
 ### New
