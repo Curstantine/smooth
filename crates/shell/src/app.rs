@@ -1376,7 +1376,12 @@ impl App {
             }
             // Each of our windows hears about it, but that is quickly done.
             Ev::Environment => util::thread("environment", util::renew_environment),
-            Ev::Display => self.after(Tick::Display, 400),
+            Ev::Display => {
+                if self.st.cfg.bar.bar_mode && self.st.cfg.bar.match_window {
+                    self.after(Tick::BarColor, 500);
+                }
+                self.after(Tick::Display, 400);
+            }
             Ev::TimeChange => {
                 self.after(Tick::Minute, 0);
                 if self.waiting(Tick::Clock) {
@@ -1712,6 +1717,9 @@ impl App {
                 self.st.blinking.remove(id);
             }
             self.dirty |= topic::APPS;
+            if self.st.cfg.bar.bar_mode && self.st.cfg.bar.match_window {
+                self.after(Tick::BarColor, 180);
+            }
         } else if cleared {
             self.dirty |= topic::APPS;
         }

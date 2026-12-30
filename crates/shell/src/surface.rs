@@ -602,8 +602,10 @@ impl Page {
             views::draw(&mut ui, w);
             out = ui.done();
         })?;
+        let shadow = matches!(w, What::TopBar) && cx.pal.dark;
+        self.chrome.set_shadow(shadow.then_some((3.0 * k, 1.0 * k, 0.45)))?;
         self.out = out;
-        self.parts(cx, soft)?;
+        self.parts(cx, soft, shadow)?;
         self.sprites(cx)?;
         let (body, day) = (self.body.take(), self.day.take());
         self.body = self.lay(cx, w, body, self.out.body, None, swap)?;
@@ -628,7 +630,7 @@ impl Page {
         Ok(())
     }
 
-    fn parts(&mut self, cx: &Cx, soft: bool) -> Result<()> {
+    fn parts(&mut self, cx: &Cx, soft: bool, shadow: bool) -> Result<()> {
         let (k, pal, kids) = (cx.scale, &cx.pal, self.root.Children()?);
         let area = (self.size.w, self.size.h);
         match self.out.ring {
@@ -683,7 +685,7 @@ impl Page {
                     if let Some(m) = self.marquee.take() {
                         self.part_out(cx, m.2.visual.cast()?, soft)?;
                     }
-                    let m = Marquee::new(cx.gfx, r, k, &t, s, reads_rtl(&t), false)?;
+                    let m = Marquee::new(cx.gfx, r, k, &t, s, reads_rtl(&t), shadow)?;
                     if soft {
                         fade(&m.visual, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
                     }
