@@ -54,7 +54,6 @@ pub fn look(link: &Link) {
                         version,
                         notes: release::notes(&a.NotesMarkdown),
                         url: String::new(),
-                        api: String::new(),
                         size: a.Size,
                         sum: a.SHA256.to_lowercase(),
                         page: format!("{REPO_URL}/releases/tag/v{version}"),

@@ -4,16 +4,76 @@ use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{AtRest, Bar, Corner, Edge, Island, Zone};
-use smooth_core::layout::{fit_apps, grow, make_room, rows, Item, Placed, Seat};
+use smooth_core::layout::{fit_apps, grow, make_room, rows, top_bar, top_bar_fits, Item, Placed, Seat};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
 pub const GAP: f32 = 8.0;
+pub const DOCK_MARGIN: f32 = 6.0;
+pub const TOP_PAD: f32 = 4.0;
+pub const TOP_GAP: f32 = 2.0;
+pub const TOP_SECTION_GAP: f32 = 8.0;
+pub const TOP_STRIP: f32 = bar::H;
+pub const DOCK_STRIP: f32 = bar::DOCK_H + DOCK_MARGIN * 2.0 - 4.0;
 /// How far panels stay from the edges of the screen at least.
 const MARGIN: f32 = 8.0;
 /// How deep the strip is that is kept free for the bar.
 pub fn strip(st: &State) -> f32 {
-    st.cfg.bar.distance + bar::PILL_H + 4.0
+    if st.cfg.bar.bar_mode {
+        TOP_STRIP
+    } else {
+        st.cfg.bar.distance + bar::PILL_H + 4.0
+    }
+}
+
+pub fn top_bar_rect(ctx: Ctx) -> Rect {
+    rect(0.0, 0.0, ctx.w, bar::H)
+}
+
+/// Lay out the non-app sections inside the full-width top bar.
+pub fn top_bar_sections(st: &State, sh: &Shared, ctx: Ctx) -> Vec<(Island, Rect)> {
+    let order: Vec<Island> = st.islands_on(ctx.monitor).collect();
+    let measure = |kind: Island| Item { kind, w: bar::size_at_height(st, sh, ctx, kind, bar::H).0 };
+    let mut left: Vec<_> = order.iter().copied().filter(|i| !matches!(i, Island::Apps | Island::Pill | Island::Ai | Island::Tray | Island::Status | Island::ShowDesktop)).map(measure).collect();
+    let center = order.contains(&Island::Pill).then(|| measure(Island::Pill));
+    let mut right: Vec<_> =
+        [Island::Ai, Island::Tray, Island::Status, Island::ShowDesktop].into_iter().filter(|i| order.contains(i)).map(measure).filter(|i| i.kind != Island::Tray || i.w > 0.0).collect();
+    while !top_bar_fits(&left, center, &right, ctx.w, TOP_PAD, TOP_GAP, TOP_SECTION_GAP) {
+        if let Some(idx) = left.iter().rposition(|i| !i.kind.fixed()) {
+            left.remove(idx);
+            continue;
+        }
+        let drop = [Island::ShowDesktop, Island::Ai, Island::Tray].into_iter().find_map(|kind| right.iter().position(|i| i.kind == kind && !i.kind.fixed()));
+        if let Some(idx) = drop {
+            right.remove(idx);
+        } else {
+            break;
+        }
+    }
+    top_bar(&left, center, &right, ctx.w, TOP_PAD, TOP_GAP, TOP_SECTION_GAP).into_iter().map(|p| (p.kind, rect(p.x, 0.0, p.w, bar::H))).collect()
+}
+
+/// Place the floating app dock centered at the bottom edge. Fills in `ctx.apps`.
+pub fn dock_rect(st: &State, sh: &Shared, ctx: &mut Ctx) -> Option<Rect> {
+    let n = st.tasks_on(ctx.monitor).len();
+    ctx.apps = fit_apps(n, bar::app_slot(st), bar::apps_pad(st), ctx.w - MARGIN * 2.0);
+    let (w, h) = bar::size(st, sh, *ctx, Island::Apps);
+    if w <= 0.0 {
+        return None;
+    }
+    let x = ((ctx.w - w) / 2.0).round().clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
+    Some(rect(x, ctx.h - DOCK_MARGIN - h, w, h))
+}
+
+pub fn panel_edge(st: &State, w: &What) -> Edge {
+    if !st.cfg.bar.bar_mode {
+        st.cfg.bar.edge
+    } else {
+        match w {
+            What::Start | What::Windows(_) | What::Widget(Island::Apps) => Edge::Bottom,
+            _ => Edge::Top,
+        }
+    }
 }
 
 /// Are there apps the bar of a screen has no room for?

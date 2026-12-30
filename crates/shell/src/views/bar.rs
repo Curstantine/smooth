@@ -19,6 +19,8 @@ use smooth_platform::tray::Pace;
 
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
+pub const DOCK_H: f32 = 52.0;
+pub const DOCK_SEP: f32 = 11.0;
 pub const SLOT: f32 = 42.0;
 /// The sprite of the mark, among those of the apps, and the picture for it among the chosen ones.
 pub const START: &str = "start:";
@@ -31,6 +33,22 @@ pub const SHOT_ROUND: f32 = 10.0;
 const WORDS_W: f32 = 320.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 
+pub fn app_slot(st: &State) -> f32 {
+    if st.cfg.bar.bar_mode {
+        (st.cfg.bar.icon_size + 20.0).max(46.0)
+    } else {
+        SLOT
+    }
+}
+
+pub fn apps_pad(st: &State) -> f32 {
+    if st.cfg.bar.bar_mode {
+        16.0 + if st.cfg.bar.start_button != StartButton::Hidden || !st.cfg.general.win_key { app_slot(st) + DOCK_SEP } else { 0.0 }
+    } else {
+        10.0 + if st.cfg.bar.start_button != StartButton::Hidden || !st.cfg.general.win_key { SLOT } else { 0.0 }
+    }
+}
+
 /// Lays things out along the bar: from left to right, or `down`. Without a painter it only measures.
 struct Flow<'u, 'a, 'p> {
     ui: Option<&'u mut Ui<'a, 'p>>,
@@ -40,17 +58,20 @@ struct Flow<'u, 'a, 'p> {
     x: f32,
     h: f32,
     down: bool,
+    top_bar: bool,
 }
 impl<'a, 'p> Flow<'_, 'a, 'p> {
     /// An island that runs down is as wide as others are high, so texts have a line each.
     fn new<'u>(ui: Option<&'u mut Ui<'a, 'p>>, sh: &'u Shared, st: &State, ctx: Ctx, i: Island) -> Flow<'u, 'a, 'p> {
-        let down = st.cfg.bar.edge.upright() && (i != Island::Pill || !st.pill_lies(ctx.monitor));
+        let down = !st.cfg.bar.bar_mode && st.cfg.bar.edge.upright() && (i != Island::Pill || !st.pill_lies(ctx.monitor));
         let h = match i {
+            Island::Apps if st.cfg.bar.bar_mode => DOCK_H,
             Island::Pill if down => PILL_H,
+            Island::Pill if st.cfg.bar.bar_mode => H,
             Island::Pill => pill_height(st, ctx.monitor),
             _ => H,
         };
-        Flow { ui, sh, c: st.pal, x: 0.0, h, down }
+        Flow { ui, sh, c: st.pal, x: 0.0, h, down, top_bar: false }
     }
     fn size(&self) -> (f32, f32) {
         if self.down {
@@ -112,15 +133,20 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
     island(&mut f, st, ctx, i);
     f.size()
 }
+pub fn size_at_height(st: &State, sh: &Shared, ctx: Ctx, i: Island, h: f32) -> (f32, f32) {
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h, down: false, top_bar: true };
+    island(&mut f, st, ctx, i);
+    (f.x.ceil(), h)
+}
 /// How much of an upright bar the pill keeps, whatever it says and however large it is for that.
 pub fn pill_slot(st: &State, sh: &Shared) -> f32 {
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: PILL_H, down: true };
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: PILL_H, down: true, top_bar: false };
     brief(&mut f, st, st.pill_rest());
     f.x.ceil()
 }
 /// How wide the pill is when it lies, also while it does not.
 pub fn pill_width(st: &State, sh: &Shared, ctx: Ctx) -> f32 {
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: PILL_H, down: false };
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: PILL_H, down: false, top_bar: false };
     pill(&mut f, st, ctx);
     f.x.ceil()
 }
@@ -130,12 +156,11 @@ pub fn pill_height(st: &State, monitor: isize) -> f32 {
         _ => PILL_H,
     }
 }
-pub fn draw(ui: &mut Ui, i: Island) {
+fn add_whole_spot(ui: &mut Ui, i: Island, r: Rect, glow: f32) {
     let (st, ctx) = (ui.st, ui.ctx);
-    let (sh, upright) = (ui.p.shared(), st.cfg.bar.edge.upright());
+    let upright = !st.cfg.bar.bar_mode && st.cfg.bar.edge.upright();
     if let Some(whole) = whole(st, i, ctx.monitor) {
-        let a = ui.p.area();
-        let s = ui.spot(a, &whole.0, super::radius(st, &What::Island(i), (a.w, a.h)), whole.1);
+        let s = ui.spot(r, &whole.0, glow, whole.1);
         let toast = st.toast.as_ref().filter(|_| i == Island::Pill && st.pill(ctx.monitor) == Pill::Toast);
         s.alt = toast.and_then(|t| super::note::about(st, &t.note, t.to == To::Flash)).unwrap_or(Act::Open(What::Menu(Menu::Bar)));
         s.detail = detail(st, i, ctx.monitor);
@@ -157,7 +182,23 @@ pub fn draw(ui: &mut Ui, i: Island) {
             _ => None,
         };
     }
+}
+pub fn draw(ui: &mut Ui, i: Island) {
+    let (st, ctx) = (ui.st, ui.ctx);
+    let sh = ui.p.shared();
+    let a = ui.p.area();
+    add_whole_spot(ui, i, a, super::radius(st, &What::Island(i), (a.w, a.h)));
     island(&mut Flow::new(Some(ui), sh, st, ctx, i), st, ctx, i);
+}
+pub fn draw_top_bar(ui: &mut Ui) {
+    let (st, ctx, c) = (ui.st, ui.ctx, ui.c);
+    let sh = ui.p.shared();
+    let sections = crate::layout::top_bar_sections(st, sh, ctx);
+    for (i, r) in sections {
+        let spot_r = if i == Island::ShowDesktop { rect(r.x + 2.0, 4.0, r.w - 4.0, r.h - 8.0) } else { rect(r.x, 4.0, r.w, r.h - 8.0) };
+        add_whole_spot(ui, i, spot_r, (spot_r.h / 2.0).min(8.0));
+        island(&mut Flow { ui: Some(ui), sh, c, x: r.x, h: r.h, down: false, top_bar: true }, st, ctx, i);
+    }
 }
 
 /// The meters, which need no new picture while what they say stays the same.
@@ -620,6 +661,7 @@ fn busy(f: &mut Flow, form: Meters, glyph: char, load: Option<f32>, lately: &std
 }
 
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
+    let start = f.x;
     let c = f.c;
     let day = Date::of(st.now);
     match i {
@@ -859,7 +901,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             for (i, (p, windows)) in all.iter().enumerate() {
                 let ringed = !windows.is_empty();
                 match i {
-                    0 if quiet && ringed => f.x = edge,
+                    0 if quiet && ringed => f.x = start + edge,
                     0 => f.gap(if f.down { 3.0 } else { 0.0 }),
                     _ => f.gap(if quiet && ringed { 8.0 } else { 12.0 }),
                 }
@@ -939,7 +981,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.text(&span(st.screen.total(day)), 13.0, 600, c.text);
         }
         Island::Wallpaper => {
-            f.x = 5.0;
+            f.x = start + 5.0;
             let down = f.down;
             f.add(if down { 30.0 } else { 74.0 }, |ui, r| {
                 let r = if down { r.inset(5.0, 0.0) } else { r.inset(0.0, 5.0) };
@@ -1218,7 +1260,7 @@ fn sung(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
 fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     let now = st.pill(ctx.monitor);
     let wide = if matches!(now, Pill::Volume | Pill::Light | Pill::Keyboard | Pill::Hint) {
-        let mut below = Flow { ui: None, sh: f.sh, c: f.c, x: 0.0, h: f.h, down: false };
+        let mut below = Flow { ui: None, sh: f.sh, c: f.c, x: 0.0, h: f.h, down: false, top_bar: false };
         says(&mut below, st, ctx, st.pill_below(ctx.monitor), 0.0);
         below.x.ceil()
     } else {

@@ -232,6 +232,56 @@ pub fn input_bounds(boxes: &[(i32, i32, i32, i32, i32)], w: i32, h: i32) -> (i32
     }
 }
 
+fn zone_width<K: Copy>(items: &[Item<K>], gap: f32) -> f32 {
+    if items.is_empty() {
+        0.0
+    } else {
+        items.iter().map(|i| i.w).sum::<f32>() + gap * items.len().saturating_sub(1) as f32
+    }
+}
+
+/// Whether three zones (left, optional center, right) fit within `width` with padding and gaps.
+pub fn top_bar_fits<K: Copy>(left: &[Item<K>], center: Option<Item<K>>, right: &[Item<K>], width: f32, pad: f32, gap: f32, section_gap: f32) -> bool {
+    let left_w = zone_width(left, gap);
+    let right_w = zone_width(right, gap);
+    let center_w = center.map_or(0.0, |c| c.w);
+    let zones = (!left.is_empty() as usize) + (center.is_some() as usize) + (!right.is_empty() as usize);
+    let zone_gaps = section_gap * zones.saturating_sub(1) as f32;
+    2.0 * pad + left_w + center_w + right_w + zone_gaps <= width
+}
+
+/// Places left, optional center, and right items across a full-width top bar without overlap when space permits.
+pub fn top_bar<K: Copy>(left: &[Item<K>], center: Option<Item<K>>, right: &[Item<K>], width: f32, pad: f32, gap: f32, section_gap: f32) -> Vec<Placed<K>> {
+    let mut out = Vec::with_capacity(left.len() + center.is_some() as usize + right.len());
+    let mut x = pad;
+    for (idx, item) in left.iter().enumerate() {
+        if idx > 0 {
+            x += gap;
+        }
+        out.push(Placed { kind: item.kind, x, w: item.w });
+        x += item.w;
+    }
+    let left_end = if left.is_empty() { pad } else { x };
+    let right_total = zone_width(right, gap);
+    let right_start = (width - pad - right_total).max(pad);
+    if let Some(c) = center {
+        let ideal = ((width - c.w) / 2.0).round();
+        let min_x = if left.is_empty() { pad } else { left_end + section_gap };
+        let max_x = (if right.is_empty() { width - pad } else { right_start - section_gap }) - c.w;
+        let cx = if min_x <= max_x { ideal.clamp(min_x, max_x).round() } else { ideal.clamp(pad, (width - pad - c.w).max(pad)).round() };
+        out.push(Placed { kind: c.kind, x: cx, w: c.w });
+    }
+    let mut rx = right_start;
+    for (idx, item) in right.iter().enumerate() {
+        if idx > 0 {
+            rx += gap;
+        }
+        out.push(Placed { kind: item.kind, x: rx, w: item.w });
+        rx += item.w;
+    }
+    out
+}
+
 /// How high the window that draws is to be, on a screen of `full`. `rest`: what the bar needs, or `None` while something is open
 /// that can be anywhere. It grows at once, and shrinks only when nothing moves any more.
 pub fn show_height(now: i32, rest: Option<i32>, full: i32, still: bool) -> i32 {

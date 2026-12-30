@@ -682,7 +682,7 @@ impl Page {
                     if let Some(m) = self.marquee.take() {
                         self.part_out(cx, m.2.visual.cast()?, soft)?;
                     }
-                    let m = Marquee::new(cx.gfx, r, k, &t, s, cx.st.rtl && reads_rtl(&t))?;
+                    let m = Marquee::new(cx.gfx, r, k, &t, s, cx.st.rtl && reads_rtl(&t), false)?;
                     if soft {
                         fade(&m.visual, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
                     }
@@ -1186,6 +1186,9 @@ impl Surface {
         let glass = Glass::new(cx.gfx, overlay)?;
         if matches!(what, What::Menu(_) | What::StartFolder(_)) {
             glass.over()?;
+        }
+        if matches!(what, What::TopBar) {
+            glass.top_bar()?;
         }
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;

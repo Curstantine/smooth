@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
     Island(Island),
+    TopBar,
     Home,
     /// The music card of Home on its own.
     Player,
@@ -49,7 +50,6 @@ pub enum What {
     Quick(Quick),
     Widget(Island),
     Weather,
-    Calendar,
     /// The windows of one app.
     Windows(String),
     /// One of them, taken from there by the pointer.

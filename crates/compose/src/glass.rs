@@ -118,6 +118,10 @@ pub struct Glass {
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
+    /// Flush edge-to-edge bar with progressive translucent styling.
+    flat: Cell<bool>,
+    /// Solid colour overlay animated when matching a window header.
+    matched: RefCell<Option<(SpriteVisual, CompositionColorBrush, Option<Color>)>>,
 }
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
@@ -197,7 +201,65 @@ impl Glass {
             lifted: Cell::new((0.0, 0.0)),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
+            flat: Cell::new(false),
+            matched: RefCell::new(None),
         })
+    }
+
+    /// No border rim, drop shadow, or blurred glass backdrop — just a subtle vignette for a bar that
+    /// sits flush against the screen edge.
+    pub fn top_bar(&self) -> Result<()> {
+        self.flat.set(true);
+        self.rim.SetIsVisible(false)?;
+        self.shadow.SetIsVisible(false)
+    }
+    /// Smoothly cover the glass with a matched window header colour, or fade back to the vignette.
+    pub fn match_color(&self, color: Option<Color>, time: Duration) -> Result<()> {
+        let c = &self.gfx.compositor;
+        match color {
+            Some(col) => {
+                if self.matched.borrow().is_none() {
+                    let v = c.CreateSpriteVisual()?;
+                    let b = c.CreateColorBrushWithColor(ui_color(col))?;
+                    v.SetBrush(&b)?;
+                    v.SetOpacity(0.0)?;
+                    v.StartAnimation(h!("Offset"), &self.expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
+                    v.StartAnimation(h!("Size"), &self.expr(h!("Vector2(g.w, g.h)"))?)?;
+                    self.tint.Parent()?.Children()?.InsertAbove(&v, &self.tint)?;
+                    self.matched.replace(Some((v, b, None)));
+                }
+                let mut m = self.matched.borrow_mut();
+                let (v, b, shown) = m.as_mut().unwrap();
+                if shown.is_none() {
+                    b.StopAnimation(h!("Color"))?;
+                    b.SetColor(ui_color(col))?;
+                    fade(v, None, 1.0, time, Duration::ZERO)?;
+                    *shown = Some(col);
+                } else if *shown != Some(col) {
+                    if time.is_zero() {
+                        b.StopAnimation(h!("Color"))?;
+                        b.SetColor(ui_color(col))?;
+                    } else {
+                        let a = c.CreateColorKeyFrameAnimation()?;
+                        a.InsertKeyFrameWithEasingFunction(1.0, ui_color(col), &ease(c)?)?;
+                        a.SetDuration(span(time))?;
+                        b.StartAnimation(h!("Color"), &a)?;
+                    }
+                    fade(v, None, 1.0, time, Duration::ZERO)?;
+                    *shown = Some(col);
+                }
+                Ok(())
+            }
+            None => {
+                if let Some((v, _, shown)) = self.matched.borrow_mut().as_mut() {
+                    if shown.is_some() {
+                        *shown = None;
+                        fade(v, None, 0.0, time, Duration::ZERO)?;
+                    }
+                }
+                Ok(())
+            }
+        }
     }
 
     /// For glass that lies on other glass. The live backdrop only knows what is behind the window, so
@@ -219,21 +281,26 @@ impl Glass {
 
     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {
         let c = &self.gfx.compositor;
-        match &s.backdrop {
-            Backdrop::Live => {
-                if let Ok(behind) = c.CreateHostBackdropBrush() {
-                    // Raw blur washes colours out; put some life back.
-                    let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
-                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
-                    let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
-                    brush.SetSourceParameter(h!("behind"), &behind)?;
-                    self.backdrop.SetBrush(&brush)?;
-                } else {
-                    self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?;
+        let flat = self.flat.get();
+        let hide_backdrop = flat && !matches!(s.backdrop, Backdrop::Solid);
+        self.backdrop.SetIsVisible(!hide_backdrop)?;
+        if !hide_backdrop {
+            match &s.backdrop {
+                Backdrop::Live => {
+                    if let Ok(behind) = c.CreateHostBackdropBrush() {
+                        // Raw blur washes colours out; put some life back.
+                        let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
+                        let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
+                        let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
+                        brush.SetSourceParameter(h!("behind"), &behind)?;
+                        self.backdrop.SetBrush(&brush)?;
+                    } else {
+                        self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?;
+                    }
                 }
+                Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
+                Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
             }
-            Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
-            Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
         }
         if let Some(f) = &*self.frost.borrow() {
             let live = matches!(s.backdrop, Backdrop::Live);
@@ -259,8 +326,15 @@ impl Glass {
         let tint = c.CreateLinearGradientBrush()?;
         tint.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
         tint.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
-        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
+        let stops = tint.ColorStops()?;
+        if flat {
+            for (at, col) in p.bar {
+                stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, ui_color(col))?)?;
+            }
+        } else {
+            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
+            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
+        }
         self.tint.SetBrush(&tint)?;
 
         let rim = c.CreateLinearGradientBrush()?;

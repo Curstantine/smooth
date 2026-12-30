@@ -26,6 +26,7 @@ fn holds(r: &RECT, x: i32, y: i32) -> bool {
 }
 
 /// The picture shown at a point of the desktop, or a plain colour if there is none.
+#[derive(PartialEq, Eq)]
 pub enum Picture {
     File(String),
     Colour(u8, u8, u8),

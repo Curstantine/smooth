@@ -335,7 +335,6 @@ impl<'a, 'p> Ui<'a, 'p> {
         h
     }
     pub fn card(&self, r: Rect) {
-    pub fn card(&self, r: Rect) {
         self.plate(r, 8.0, self.c.card);
     }
     /// A shape with a faint fill: a card, a field, a key.

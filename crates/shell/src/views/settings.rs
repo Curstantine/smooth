@@ -365,6 +365,9 @@ fn keys_of(p: Page) -> &'static [&'static str] {
         ],
         Page::Bar => &[
             "bar.edge",
+            "bar.bar_mode",
+            "bar.dock_hide",
+            "bar.match_window",
             "bar.all_screens",
             "bar.screens",
             "bar.apps_on",
@@ -670,8 +673,20 @@ fn bar(l: &mut List) {
         return;
     }
     l.section(tr("Position"));
-    l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top, tr("Left") => Edge::Left, tr("Right") => Edge::Right));
-    l.amount(tr("Distance from the edge"), &format!("{} px", cfg.bar.distance as u32), cfg.bar.distance / Bar::DISTANCE_MAX, Slide::Distance);
+    l.toggle(tr("Bar mode"), tr("Full-width top bar with a bottom apps dock"), cfg.bar.bar_mode, |c| {
+        c.bar.bar_mode ^= true;
+        if c.bar.bar_mode {
+            c.bar.edge = Edge::Top;
+        }
+    });
+    if cfg.bar.bar_mode {
+        l.toggle(tr("Match window colour"), tr("Tint the top bar to match maximized or touching windows"), cfg.bar.match_window, |c| c.bar.match_window ^= true);
+        let items = [(tr("Never"), Hide::Never), (tr("When in the way"), Hide::Covered), (tr("Always"), Hide::Always)];
+        l.pick(tr("Hide dock by itself"), tr("Touch the bottom edge over the dock to bring it back"), &items.map(|(name, h)| (name, cfg.bar.dock_hide == h, Rc::new(move |c: &mut Config| c.bar.dock_hide = h) as Change)));
+    } else {
+        l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top, tr("Left") => Edge::Left, tr("Right") => Edge::Right));
+        l.amount(tr("Distance from the edge"), &format!("{} px", cfg.bar.distance as u32), cfg.bar.distance / Bar::DISTANCE_MAX, Slide::Distance);
+    }
     l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
     if cfg.bar.all_screens {
         l.pick(

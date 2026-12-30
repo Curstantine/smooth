@@ -472,6 +472,8 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    /// Turn the islands into a full-width top bar and move running apps into a bottom dock.
+    pub bar_mode: bool,
     /// The islands in the middle, and those at the two ends of the screen, each from left to right. None is there twice.
     pub order: Vec<Island>,
     pub left: Vec<Island>,
@@ -486,6 +488,10 @@ pub struct Bar {
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
     pub hide: Hide,
+    /// Auto-hide behaviour for the bottom dock when `bar_mode` is enabled.
+    pub dock_hide: Hide,
+    /// Match the top bar's colour and text polarity to a maximized or touching window.
+    pub match_window: bool,
     /// The edge lights up under the pointer that calls the bar.
     pub edge_glow: bool,
     /// A thin line stays at the edge while the bar is hidden.
@@ -839,6 +845,27 @@ impl Bar {
     pub fn grows(&self) -> f32 {
         self.growth.min(47.0 / self.icon_size)
     }
+    pub fn bar_edge(&self) -> Edge {
+        if self.bar_mode {
+            Edge::Top
+        } else {
+            self.edge
+        }
+    }
+    pub fn apps_edge(&self) -> Edge {
+        if self.bar_mode {
+            Edge::Bottom
+        } else {
+            self.edge
+        }
+    }
+    pub fn island_edge(&self, i: Island) -> Edge {
+        if i == Island::Apps {
+            self.apps_edge()
+        } else {
+            self.bar_edge()
+        }
+    }
 }
 
 /// What the island with the clock shows.
@@ -1149,6 +1176,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
+            bar_mode: false,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             left: vec![],
             right: vec![],
@@ -1158,6 +1186,8 @@ impl Default for Bar {
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
             hide: Hide::Never,
+            dock_hide: Hide::Never,
+            match_window: true,
             edge_glow: true,
             line: false,
             on_alert: false,
@@ -1463,6 +1493,9 @@ impl Config {
         self.clipboard.pictures = self.clipboard.pictures.clamp(1, 5_000);
         self.clipboard.text_kb = self.clipboard.text_kb.clamp(10, 100_000);
         self.clipboard.picture_mb = self.clipboard.picture_mb.clamp(1, 10_000);
+        if self.bar.bar_mode {
+            self.bar.edge = Edge::Top;
+        }
         self.home.remind_minutes = self.home.remind_minutes.clamp(0, 24 * 60);
         self.home.timers = self.home.timers.map(|m| m.clamp(1, 180));
         self.feeds.remember = self.feeds.remember.clamp(10, 1000);

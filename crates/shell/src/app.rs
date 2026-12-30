@@ -1897,7 +1897,6 @@ impl App {
                 }
             }
             Msg::Updated(Ok(())) => {
-                self.keep_timer();
                 match crate::update::apply(self.run.trial) {
                     Ok(()) => {
                         self.st.update.stage = Stage::Ready;
