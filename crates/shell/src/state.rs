@@ -842,6 +842,14 @@ pub struct NoteRow {
     pub open: bool,
 }
 impl State {
+    /// The configured accent colour before dark/light palette adaptation.
+    pub fn base_accent(&self) -> Color {
+        match self.cfg.look.accent.as_str() {
+            "windows" => self.look.accent.map(|c| smooth_core::color::readable(smooth_core::color::rgb(c))),
+            c => Color::parse(c),
+        }
+        .unwrap_or(self.accent)
+    }
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();

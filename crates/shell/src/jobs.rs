@@ -122,6 +122,8 @@ pub enum Msg {
     Agents(Maker, Option<Vec<Agent>>, Vec<PathBuf>),
     /// The desktop picture of every screen, the accent colour of the main one, and blurred pictures for the glass.
     Wallpaper(Vec<(isize, Pixels)>, Option<Color>, Vec<(isize, Pixels)>),
+    /// Sampled dominant header colours for the adaptive top bar, tagged by sequence number.
+    BarColors(u64, Vec<(isize, Option<Color>)>),
     /// The wallpaper may have changed.
     DesktopChanged,
     Wallpapers(Vec<String>),
@@ -885,6 +887,32 @@ pub fn wallpaper(link: &Link, screens: Vec<(isize, i32, i32, i32, i32)>, blur: b
             link.send(Msg::Wallpaper(small, accent, blurred));
         }
     });
+}
+
+/// `(monitor_id, (x, y, w, h))` strip to sample for adaptive top-bar colours.
+pub type BarSample = (isize, (i32, i32, i32, i32));
+
+/// Samples thin horizontal desktop strips for adaptive top-bar colours off the UI thread.
+pub fn bar_color(link: &Link) -> Sender<(u64, Vec<BarSample>)> {
+    let (tx, rx) = channel::<(u64, Vec<BarSample>)>();
+    let link = link.clone();
+    thread("bar-color", move || {
+        while let Ok(mut req) = rx.recv() {
+            while let Ok(newer) = rx.try_recv() {
+                req = newer;
+            }
+            let (seq, items) = req;
+            let out = items
+                .into_iter()
+                .map(|(mon, (x, y, w, h))| {
+                    let col = os::wins::sample_strip(x, y, w, h).and_then(|px| smooth_core::color::dominant_bar_color(&px));
+                    (mon, col)
+                })
+                .collect();
+            link.send(Msg::BarColors(seq, out));
+        }
+    });
+    tx
 }
 
 /// Let the user choose a picture for an app.
