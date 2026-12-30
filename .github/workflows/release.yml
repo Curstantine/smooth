@@ -131,4 +131,4 @@ jobs:
         continue-on-error: true
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
-        run: python3 .github/announce.py "$TAG" notes.md
+        run: python3 .github/announce.py "$TAG" out/notes.md

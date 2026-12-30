@@ -485,7 +485,17 @@ fn keys_of(p: Page) -> &'static [&'static str] {
         Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "switcher.same_app"],
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.antigravity", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
         Page::Feeds => &["weather.units", "weather.air"],
-        Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember", "clipboard.items", "clipboard.pictures", "clipboard.text_kb", "clipboard.picture_mb", "clipboard.sensitive"],
+        Page::Privacy => &[
+            "feeds.clipboard",
+            "feeds.skip_secrets",
+            "feeds.forget_days",
+            "feeds.remember",
+            "clipboard.items",
+            "clipboard.pictures",
+            "clipboard.text_kb",
+            "clipboard.picture_mb",
+            "clipboard.sensitive",
+        ],
         Page::About => &["general.updates"],
     }
 }
@@ -682,7 +692,11 @@ fn bar(l: &mut List) {
     if cfg.bar.bar_mode {
         l.toggle(tr("Match window colour"), tr("Tint the top bar to match maximized or touching windows"), cfg.bar.match_window, |c| c.bar.match_window ^= true);
         let items = [(tr("Never"), Hide::Never), (tr("When in the way"), Hide::Covered), (tr("Always"), Hide::Always)];
-        l.pick(tr("Hide dock by itself"), tr("Touch the bottom edge over the dock to bring it back"), &items.map(|(name, h)| (name, cfg.bar.dock_hide == h, Rc::new(move |c: &mut Config| c.bar.dock_hide = h) as Change)));
+        l.pick(
+            tr("Hide dock by itself"),
+            tr("Touch the bottom edge over the dock to bring it back"),
+            &items.map(|(name, h)| (name, cfg.bar.dock_hide == h, Rc::new(move |c: &mut Config| c.bar.dock_hide = h) as Change)),
+        );
     } else {
         l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top, tr("Left") => Edge::Left, tr("Right") => Edge::Right));
         l.amount(tr("Distance from the edge"), &format!("{} px", cfg.bar.distance as u32), cfg.bar.distance / Bar::DISTANCE_MAX, Slide::Distance);
@@ -1273,11 +1287,7 @@ fn ai(l: &mut List) {
         c.ai.ask_codex = !(c.ai.codex && c.ai.ask_codex);
         c.ai.codex |= c.ai.ask_codex;
     });
-    let agy_sub = if st.found.antigravity {
-        tr("Reads limits via the agy CLI (agy usage --json)")
-    } else {
-        tr("Not found on this PC (install the Antigravity CLI: agy)")
-    };
+    let agy_sub = if st.found.antigravity { tr("Reads limits via the agy CLI (agy usage --json)") } else { tr("Not found on this PC (install the Antigravity CLI: agy)") };
     l.toggle("Antigravity", agy_sub, cfg.ai.antigravity, |c| c.ai.antigravity ^= true);
     for (i, s) in cfg.ai.sources.iter().enumerate() {
         let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
@@ -1380,25 +1390,12 @@ fn privacy(l: &mut List) {
     );
     if cfg.feeds.clipboard {
         l.toggle(tr("Leave out keys and tokens"), tr("Text that looks like an access key or a private key is not remembered"), cfg.feeds.skip_secrets, |c| c.feeds.skip_secrets ^= true);
-        l.toggle(
-            tr("Save sensitive entries"),
-            tr("Keep items password managers ask clipboard tools to ignore"),
-            cfg.clipboard.sensitive,
-            |c| c.clipboard.sensitive ^= true,
-        );
+        l.toggle(tr("Save sensitive entries"), tr("Keep items password managers ask clipboard tools to ignore"), cfg.clipboard.sensitive, |c| c.clipboard.sensitive ^= true);
     }
     // Things can also be dragged there while copying is not remembered.
     l.pick(tr("Forget copied things after"), tr("What you keep stays"), picks!(cfg.feeds.forget_days, feeds.forget_days; tr("Never") => 0, tr("1 day") => 1, tr("1 week") => 7, tr("1 month") => 30));
-    l.pick(
-        tr("Text and file entries"),
-        tr("Maximum unpinned items kept"),
-        picks!(cfg.clipboard.items, clipboard.items; "50" => 50, "150" => 150, "300" => 300, "500" => 500, "1000" => 1000),
-    );
-    l.pick(
-        tr("Picture entries"),
-        tr("Maximum unpinned pictures kept"),
-        picks!(cfg.clipboard.pictures, clipboard.pictures; "20" => 20, "60" => 60, "120" => 120, "250" => 250, "500" => 500),
-    );
+    l.pick(tr("Text and file entries"), tr("Maximum unpinned items kept"), picks!(cfg.clipboard.items, clipboard.items; "50" => 50, "150" => 150, "300" => 300, "500" => 500, "1000" => 1000));
+    l.pick(tr("Picture entries"), tr("Maximum unpinned pictures kept"), picks!(cfg.clipboard.pictures, clipboard.pictures; "20" => 20, "60" => 60, "120" => 120, "250" => 250, "500" => 500));
     l.pick(
         tr("Text storage limit"),
         tr("Maximum total size of unpinned text entries"),
