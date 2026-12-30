@@ -865,4 +865,39 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn bar_mode_places_sections_on_top_and_dock_at_bottom() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.bar_mode = true;
+        st.cfg.bar.edge = Edge::Top;
+        let sections = top_bar_sections(&st, &sh, ctx);
+        assert!(sections.iter().all(|(i, _)| *i != Island::Apps));
+        assert!(sections.iter().any(|(i, _)| *i == Island::Pill));
+        assert!(sections.iter().any(|(i, _)| *i == Island::Status));
+        for pair in sections.windows(2) {
+            assert!(pair[0].1.right() <= pair[1].1.x, "{:?} overlaps {:?}", pair[0], pair[1]);
+        }
+        for (_, r) in &sections {
+            assert_eq!((r.y, r.h), (0.0, bar::H));
+            assert!(r.x >= TOP_PAD && r.right() <= ctx.w - TOP_PAD);
+        }
+
+        let dock = dock_rect(&st, &sh, &mut ctx).unwrap();
+        assert_eq!(dock.h, bar::DOCK_H);
+        assert_eq!(dock.bottom(), ctx.h - DOCK_MARGIN);
+        assert!((dock.x - (ctx.w - dock.right())).abs() <= 1.0);
+
+        let top_pop = popover_on(&st, ctx, rect(900.0, 0.0, 120.0, bar::H), (456.0, 1200.0), Edge::Top);
+        assert!(top_pop.y >= bar::H + 8.0);
+        assert!(top_pop.bottom() <= dock.y - 10.0);
+        let bot_pop = popover_on(&st, ctx, dock, (640.0, 1200.0), Edge::Bottom);
+        assert!(bot_pop.y >= bar::H + 8.0);
+        assert!(bot_pop.bottom() <= dock.y - 10.0);
+
+        let top_menu = at(&st, ctx, 50.0, 12.0, (200.0, 260.0));
+        assert!(top_menu.y >= bar::H + 4.0);
+        let dock_menu = at(&st, ctx, dock.cx(), dock.cy(), (200.0, 260.0));
+        assert!(dock_menu.bottom() <= dock.y - 4.0);
+    }
 }

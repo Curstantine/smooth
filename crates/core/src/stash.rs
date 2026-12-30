@@ -708,6 +708,30 @@ mod tests {
         assert_eq!(s.tidy(8 * DAY + 1, 7), None);
     }
     #[test]
+    fn custom_limits_push_and_trim_to() {
+        let mut s = Stash::default();
+        let wide = Limits { pictures: 5, others: 5, picture_bytes: 10_000, text_bytes: 1_000 };
+        for i in 0..4 {
+            assert!(s.push_with(text(&format!("t{i}")), i, None, wide).is_empty());
+        }
+        for i in 0..3 {
+            assert!(s.push_with(image(i), i, Some(SHOT), wide).is_empty());
+        }
+        let tight = Limits { pictures: 1, others: 2, picture_bytes: 10_000, text_bytes: 1_000 };
+        let gone = s.trim_to(tight);
+        assert_eq!(gone, ["0.png", "1.png"]);
+        assert_eq!(s.items.len(), 3);
+        assert!(s.items.iter().any(|i| i.kind == image(2)));
+        assert!(s.items.iter().any(|i| i.kind == text("t3")));
+        assert!(s.items.iter().any(|i| i.kind == text("t2")));
+        s.items.last_mut().unwrap().pinned = true;
+        let tiny = Limits { pictures: 1, others: 1, picture_bytes: 1, text_bytes: 1 };
+        let gone = s.trim_to(tiny);
+        assert!(gone.is_empty());
+        assert_eq!(s.items.iter().filter(|i| !i.pinned && !i.is_image()).count(), 1);
+        assert_eq!(s.items.iter().filter(|i| !i.pinned && i.is_image()).count(), 1);
+    }
+    #[test]
     fn reads_what_older_versions_wrote() {
         let s: Stash = serde_json::from_str(r#"{"items":[{"id":7,"at":5,"pinned":true,"kind":{"Image":"x.png"}}],"next":7}"#).unwrap();
         assert_eq!((s.items[0].picture, s.items[0].pinned), (None, true));

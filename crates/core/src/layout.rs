@@ -551,4 +551,26 @@ mod tests {
         assert!(b.2 < 1920 && b.3 < 1080);
         assert_eq!(input_bounds(&[(-40, 1030, 2000, 1120, 18)], 1920, 1080), (0, 1030, 1920, 50));
     }
+    #[test]
+    fn top_bar_centers_and_clamps_without_overlap() {
+        let left = [it('a', 100.0), it('b', 80.0)];
+        let center = Some(it('p', 200.0));
+        let right = [it('s', 150.0)];
+        assert!(top_bar_fits(&left, center, &right, 1000.0, 4.0, 2.0, 8.0));
+        let p = top_bar(&left, center, &right, 1000.0, 4.0, 2.0, 8.0);
+        assert_eq!(p, vec![Placed { kind: 'a', x: 4.0, w: 100.0 }, Placed { kind: 'b', x: 106.0, w: 80.0 }, Placed { kind: 'p', x: 400.0, w: 200.0 }, Placed { kind: 's', x: 846.0, w: 150.0 }]);
+
+        let wide_left = [it('a', 450.0)];
+        assert!(top_bar_fits(&wide_left, center, &right, 1000.0, 4.0, 2.0, 8.0));
+        let p = top_bar(&wide_left, center, &right, 1000.0, 4.0, 2.0, 8.0);
+        assert_eq!(p[1], Placed { kind: 'p', x: 462.0, w: 200.0 });
+
+        let wide_right = [it('s', 450.0)];
+        let p = top_bar(&[it('a', 80.0)], center, &wide_right, 1000.0, 4.0, 2.0, 8.0);
+        assert_eq!(p[1], Placed { kind: 'p', x: 338.0, w: 200.0 });
+
+        assert_eq!(top_bar(&[], center, &[], 1000.0, 4.0, 2.0, 8.0), vec![Placed { kind: 'p', x: 400.0, w: 200.0 }]);
+        assert!(top_bar_fits(&[it('a', 490.0)], None, &[it('s', 494.0)], 1000.0, 4.0, 2.0, 8.0));
+        assert!(!top_bar_fits(&[it('a', 491.0)], None, &[it('s', 494.0)], 1000.0, 4.0, 2.0, 8.0));
+    }
 }
