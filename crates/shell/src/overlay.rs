@@ -177,6 +177,12 @@ pub struct Overlay {
     top_sections: Vec<(Island, Rect)>,
     /// Sampled header colour for the adaptive top bar on this screen.
     bar_color: Option<Color>,
+    /// Sampled wallpaper top-strip colour for the translucent top bar on this screen.
+    wall_bar_color: Option<Color>,
+    /// Last palette rendered into the top bar surface.
+    bar_pal: Option<Palette>,
+    /// Whether the top bar currently renders a subtle drop shadow behind white text.
+    bar_shadow: bool,
     /// What takes each of them over the edge and back.
     carriers: Vec<(BarKey, Carrier)>,
     pop: Option<Surface>,
@@ -250,6 +256,9 @@ impl Overlay {
             bar: vec![],
             top_sections: vec![],
             bar_color: None,
+            wall_bar_color: None,
+            bar_pal: None,
+            bar_shadow: false,
             carriers: vec![],
             pop: None,
             sheet: None,
@@ -289,36 +298,65 @@ impl Overlay {
         self.side == Side::Gone && self.dock_side == Side::Gone
     }
     fn top_bar_pal(&self, st: &State) -> Palette {
-        if st.cfg.bar.bar_mode && st.cfg.bar.match_window {
-            if let Some(bg) = self.bar_color {
-                let dark = !smooth_core::color::prefer_dark_text(bg);
-                if dark == st.pal.dark {
-                    return st.pal;
-                }
-                let accent = if dark { smooth_core::color::readable(st.pal.accent) } else { st.pal.accent };
-                return Palette::new(dark, accent, st.cfg.look.tint);
-            }
+        if !st.cfg.bar.bar_mode {
+            return st.pal;
         }
-        st.pal
+        let solid = matches!(self.style.backdrop, Backdrop::Solid);
+        let bg = resolve_top_bar_bg(st.cfg.bar.bar_mode, st.cfg.bar.match_window, solid, self.bar_color, self.wall_bar_color).unwrap_or(st.pal.solid);
+        Palette::for_bg(bg, st.base_accent(), st.cfg.look.tint)
+    }
+    fn top_bar_shadow(&self, st: &State, pal: &Palette) -> bool {
+        top_bar_has_shadow(st.cfg.bar.bar_mode, st.cfg.bar.match_window, matches!(self.style.backdrop, Backdrop::Solid), self.bar_color, pal.dark)
     }
     pub fn set_bar_color(&mut self, st: &State, motion: Motion, color: Option<Color>) {
-        if let (Some(cur), Some(next)) = (self.bar_color, color) {
-            if smooth_core::color::color_close(cur, next) {
-                return;
-            }
-        }
-        if self.bar_color == color {
-            return;
-        }
-        let old_dark = self.top_bar_pal(st).dark;
+        let same = match (self.bar_color, color) {
+            (Some(cur), Some(next)) => smooth_core::color::color_close(cur, next),
+            (a, b) => a == b,
+        };
+        let prev_bar_color = self.bar_color;
         self.bar_color = color;
         let new_pal = self.top_bar_pal(st);
+        let new_shadow = self.top_bar_shadow(st, &new_pal);
+        if same && self.bar_pal == Some(new_pal) && self.bar_shadow == new_shadow {
+            self.bar_color = prev_bar_color;
+            return;
+        }
         let dur = if motion.reduced { Duration::ZERO } else { Duration::from_millis(180) };
         if let Some((_, s)) = self.bar.iter_mut().find(|b| b.0 == BarKey::TopBar) {
-            let _ = s.glass.match_color(color, dur);
-            if new_pal.dark != old_dark {
-                let cx = Cx { gfx: &self.gfx, st, pal: new_pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+            let _ = s.glass.match_color(color.filter(|_| st.cfg.bar.match_window), dur);
+            if self.bar_pal != Some(new_pal) {
+                let cx = Cx { gfx: &self.gfx, st, pal: new_pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, text_shadow: new_shadow };
                 let _ = s.redo(&cx, &self.style);
+                self.bar_pal = Some(new_pal);
+                self.bar_shadow = new_shadow;
+            } else if self.bar_shadow != new_shadow {
+                let _ = s.page.set_shadow(new_shadow, self.scale);
+                self.bar_shadow = new_shadow;
+            }
+        }
+    }
+    pub fn set_wall_bar_color(&mut self, st: &State, motion: Motion, color: Option<Color>) {
+        let same = match (self.wall_bar_color, color) {
+            (Some(cur), Some(next)) => smooth_core::color::color_close(cur, next),
+            (a, b) => a == b,
+        };
+        let prev_wall_color = self.wall_bar_color;
+        self.wall_bar_color = color;
+        let new_pal = self.top_bar_pal(st);
+        let new_shadow = self.top_bar_shadow(st, &new_pal);
+        if same && self.bar_pal == Some(new_pal) && self.bar_shadow == new_shadow {
+            self.wall_bar_color = prev_wall_color;
+            return;
+        }
+        if let Some((_, s)) = self.bar.iter_mut().find(|b| b.0 == BarKey::TopBar) {
+            if self.bar_pal != Some(new_pal) {
+                let cx = Cx { gfx: &self.gfx, st, pal: new_pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, text_shadow: new_shadow };
+                let _ = s.redo(&cx, &self.style);
+                self.bar_pal = Some(new_pal);
+                self.bar_shadow = new_shadow;
+            } else if self.bar_shadow != new_shadow {
+                let _ = s.page.set_shadow(new_shadow, self.scale);
+                self.bar_shadow = new_shadow;
             }
         }
     }
@@ -354,10 +392,16 @@ impl Overlay {
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
         let top_pal = self.top_bar_pal(st);
-        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-        let top_cx = Cx { gfx: &self.gfx, st, pal: top_pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let top_shadow = self.top_bar_shadow(st, &top_pal);
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, text_shadow: false };
+        let top_cx = Cx { gfx: &self.gfx, st, pal: top_pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, text_shadow: top_shadow };
         for (k, s) in &mut self.bar {
             s.redo(if *k == BarKey::TopBar { &top_cx } else { &cx }, &self.style)?;
+            if *k == BarKey::TopBar {
+                let _ = s.glass.match_color(self.bar_color.filter(|_| st.cfg.bar.match_window), Duration::ZERO);
+                self.bar_pal = Some(top_pal);
+                self.bar_shadow = top_shadow;
+            }
         }
         for s in [&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten() {
             s.redo(&cx, &self.style)?;
@@ -518,8 +562,9 @@ impl Overlay {
             }
         };
         let top_pal = self.top_bar_pal(st);
-        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-        let top_cx = Cx { gfx: &self.gfx, st, pal: top_pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let top_shadow = self.top_bar_shadow(st, &top_pal);
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, text_shadow: false };
+        let top_cx = Cx { gfx: &self.gfx, st, pal: top_pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, text_shadow: top_shadow };
         let size = (self.m.w as f32, self.m.h as f32);
         let first = self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
@@ -543,6 +588,16 @@ impl Overlay {
                     };
                     let use_cx = if *k == BarKey::TopBar { &top_cx } else { &cx };
                     s.update(use_cx, &what, *r, dirty, spring)?;
+                    if *k == BarKey::TopBar {
+                        if self.bar_pal != Some(top_pal) {
+                            s.redo(&top_cx, &self.style)?;
+                            self.bar_pal = Some(top_pal);
+                            self.bar_shadow = top_shadow;
+                        } else if self.bar_shadow != top_shadow {
+                            s.page.set_shadow(top_shadow, self.scale)?;
+                            self.bar_shadow = top_shadow;
+                        }
+                    }
                     if opens || held {
                         s.glass.lift(0.0, motion.feedback())?;
                         // Panels lie above the other islands.
@@ -561,6 +616,8 @@ impl Overlay {
                     let s = Surface::new(use_cx, &self.style, size, &what, *r, edge_of(*k))?;
                     if *k == BarKey::TopBar {
                         let _ = s.glass.match_color(self.bar_color.filter(|_| st.cfg.bar.match_window), Duration::ZERO);
+                        self.bar_pal = Some(top_pal);
+                        self.bar_shadow = top_shadow;
                     }
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
@@ -576,6 +633,10 @@ impl Overlay {
             }
         }
         for (k, s) in old {
+            if k == BarKey::TopBar {
+                self.bar_pal = None;
+                self.bar_shadow = false;
+            }
             s.glass.pop_out(motion.popover())?;
             let c = self.carriers.iter().position(|c| c.0 == k).map(|idx| self.carriers.remove(idx).1);
             self.leaving.push((s, c));
@@ -584,7 +645,7 @@ impl Overlay {
         if first {
             self.carry(st, motion, None, |k| self.shows(st, k).then_some(true));
         }
-        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, text_shadow: false };
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
         let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet);
@@ -683,7 +744,7 @@ impl Overlay {
         if cargo.is_none() && self.cargo.is_none() && self.target.is_none() {
             return Ok(());
         }
-        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, text_shadow: false };
         let size = (self.m.w as f32, self.m.h as f32);
         let card = cargo.and_then(|c| Some((What::Carried(c.win), self.card(c)?)));
         match (self.cargo.as_mut(), &card) {
@@ -890,8 +951,14 @@ impl Overlay {
     }
     /// Do something to a surface that may paint.
     pub fn with<R>(&mut self, st: &State, motion: Motion, s: Slot, f: impl FnOnce(&Cx, &mut Surface) -> R) -> Option<R> {
-        let pal = if s == Slot::TopBar { self.top_bar_pal(st) } else { st.pal };
-        let cx = Cx { gfx: &self.gfx, st, pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let (pal, text_shadow) = if s == Slot::TopBar {
+            let pal = self.top_bar_pal(st);
+            let sh = self.top_bar_shadow(st, &pal);
+            (pal, sh)
+        } else {
+            (st.pal, false)
+        };
+        let cx = Cx { gfx: &self.gfx, st, pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, text_shadow };
         let surface = match s {
             Slot::Menu => self.menu.as_mut(),
             Slot::Sheet => self.sheet.as_mut(),
@@ -970,7 +1037,7 @@ impl Overlay {
     /// Send islands over the edge (`false`) or bring them back (`true`), in a wave that starts at
     /// `from`, a place along the bar, or ends there. Returns how long the last one is on its way.
     fn carry(&self, st: &State, motion: Motion, from: Option<f32>, which: impl Fn(BarKey) -> Option<bool>) -> Duration {
-        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, text_shadow: false };
         let x = from.unwrap_or(self.ctx.w / 2.0);
         // The pill alone comes out from below itself.
         let is_alone = |k: BarKey| self.alone && k == BarKey::Island(Island::Pill);
@@ -1216,6 +1283,25 @@ impl Drop for Overlay {
     }
 }
 
+fn resolve_top_bar_bg(bar_mode: bool, match_window: bool, solid: bool, bar_color: Option<Color>, wall_bar_color: Option<Color>) -> Option<Color> {
+    if !bar_mode {
+        return None;
+    }
+    if match_window {
+        if let Some(bg) = bar_color {
+            return Some(bg);
+        }
+    }
+    if !solid {
+        return wall_bar_color;
+    }
+    None
+}
+
+fn top_bar_has_shadow(bar_mode: bool, match_window: bool, solid: bool, bar_color: Option<Color>, pal_dark: bool) -> bool {
+    bar_mode && pal_dark && !solid && !(match_window && bar_color.is_some())
+}
+
 fn span_px(r: Rect, scale: f32, screen_w: i32) -> Option<(i32, i32)> {
     let l = (r.x * scale).round().clamp(0.0, screen_w as f32) as i32;
     let ri = (r.right() * scale).round().clamp(l as f32, screen_w as f32) as i32;
@@ -1303,5 +1389,27 @@ mod tests {
         assert_eq!(span_px(rect(400.0, 1022.0, 320.0, 52.0), 1.5, 2880), Some((600, 1080)));
         assert_eq!(span_px(rect(-10.0, 1022.0, 2000.0, 52.0), 1.0, 1920), Some((0, 1920)));
         assert_eq!(span_px(rect(500.0, 1022.0, 0.0, 52.0), 1.0, 1920), None);
+    }
+    #[test]
+    fn resolve_top_bar_bg_prefers_window_then_wallpaper() {
+        let win = smooth_core::color::rgb(0x202020);
+        let wall = smooth_core::color::rgb(0xf0f0f0);
+        assert_eq!(resolve_top_bar_bg(false, true, false, Some(win), Some(wall)), None);
+        assert_eq!(resolve_top_bar_bg(true, true, false, Some(win), Some(wall)), Some(win));
+        assert_eq!(resolve_top_bar_bg(true, true, true, Some(win), Some(wall)), Some(win));
+        assert_eq!(resolve_top_bar_bg(true, false, false, Some(win), Some(wall)), Some(wall));
+        assert_eq!(resolve_top_bar_bg(true, true, false, None, Some(wall)), Some(wall));
+        assert_eq!(resolve_top_bar_bg(true, true, true, None, Some(wall)), None);
+        assert_eq!(resolve_top_bar_bg(true, false, true, Some(win), Some(wall)), None);
+    }
+    #[test]
+    fn top_bar_has_shadow_only_for_light_text_over_wallpaper() {
+        let win = smooth_core::color::rgb(0x1e1e1e);
+        assert!(top_bar_has_shadow(true, true, false, None, true));
+        assert!(!top_bar_has_shadow(true, true, false, None, false));
+        assert!(!top_bar_has_shadow(true, true, false, Some(win), true));
+        assert!(!top_bar_has_shadow(true, true, true, None, true));
+        assert!(!top_bar_has_shadow(false, true, false, None, true));
+        assert!(top_bar_has_shadow(true, false, false, Some(win), true));
     }
 }

@@ -39,7 +39,7 @@ pub fn run(args: &[String]) -> Result<()> {
         let gfx = Gfx::new()?;
         gfx.shared.set_locale(smooth_core::i18n::tag());
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
-        let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        let (mut st, top_bg) = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
@@ -50,7 +50,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let mut icons = std::collections::HashMap::from([("Notes".to_string(), picture("icon"))]);
             icons.insert(format!("{}{}", crate::icons::FACE, val("face").unwrap_or("")), picture("face"));
             let staged = || {
-                let mut st = demo(!has("light"), None, val("accent").and_then(Color::parse));
+                let (mut st, _) = demo(!has("light"), None, val("accent").and_then(Color::parse));
                 st.notes[0].face = val("face").map(|f| smooth_core::toast::Face { path: f.into(), round: true });
                 if let Some(p) = val("cover").and_then(|p| os::image::load(p, 640).ok()) {
                     let tint = smooth_core::color::accent(&p.rgba());
@@ -68,7 +68,7 @@ pub fn run(args: &[String]) -> Result<()> {
         // The first pass finds out which pictures are needed.
         for _ in 0..2 {
             gfx.shared.cut();
-            let (w, h, px) = paint(&gfx, &st, &list, scale)?;
+            let (w, h, px) = paint(&gfx, &st, &list, scale, top_bg)?;
             let wanted: Vec<String> = st.wanted.borrow_mut().drain().collect();
             for k in wanted {
                 let i = crate::icons::load(&k, None).map(|p| Bitmap::new(p.w, p.h, p.bgra));
@@ -406,31 +406,34 @@ fn agent(title: &str, phase: Phase) -> Agent {
     Agent { id: title.into(), title: title.into(), project: "Notes".into(), run: String::new(), phase }
 }
 
-fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
+fn glass(p: &mut Painter, pal: &Palette, r: Rect, radius: f32) {
     if radius > 0.0 {
         for i in (1..=14).rev() {
             let g = i as f32 * 1.6;
-            p.fill(rect(r.x - g, r.y - g + 5.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(if st.pal.dark { 0.018 } else { 0.007 }));
+            p.fill(rect(r.x - g, r.y - g + 5.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(if pal.dark { 0.018 } else { 0.007 }));
         }
-        p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
-        p.stroke(r, radius, 1.0, st.pal.rim);
+        p.fill_gradient(r, radius, &[(0.0, pal.tint.0), (1.0, pal.tint.1)], false);
+        p.stroke(r, radius, 1.0, pal.rim);
     } else {
-        p.fill_gradient(r, 0.0, &st.pal.bar, false);
+        p.fill_gradient(r, 0.0, &pal.bar, false);
     }
 }
 
 /// One view the way the compositor would show it.
 pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
+    view_with_palette(p, st, st.pal, ctx, w, r)
+}
+pub fn view_with_palette(p: &mut Painter, st: &State, pal: Palette, ctx: Ctx, w: &What, r: Rect) -> Out {
     let mut out = Out::default();
     p.inner(r, |p| {
-        let mut ui = Ui::new(p, st, ctx);
+        let mut ui = Ui::with_palette(p, st, pal, ctx);
         views::draw(&mut ui, w);
         out = ui.out;
         if let Some((r, q)) = out.ring {
-            p.stroke(r, q, 2.0, st.pal.accent);
+            p.stroke(r, q, 2.0, pal.accent);
         }
         for s in &out.sprites {
-            draw_sprite(p, &st.pal, &s.draw, s.r);
+            draw_sprite(p, &pal, &s.draw, s.r);
         }
         if let Some((r, c)) = out.wave {
             for i in 0..5 {
@@ -442,7 +445,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
             p.text(t, *r, *s);
         }
         if let Some(r) = out.caret {
-            p.fill(r, 0.8, st.pal.accent);
+            p.fill(r, 0.8, pal.accent);
         }
         for (_, r) in &out.thumbs {
             p.fill_gradient(*r, 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
@@ -450,14 +453,14 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         if let Some((r, h)) = out.body {
             p.clip(r);
             p.inner(rect(r.x, r.y, r.w, h), |p| {
-                let mut ui = Ui::new(p, st, ctx);
+                let mut ui = Ui::with_palette(p, st, pal, ctx);
                 views::body(&mut ui, w);
                 let o = ui.out;
                 if let Some((r, q)) = o.ring {
-                    p.stroke(r, q, 2.0, st.pal.accent);
+                    p.stroke(r, q, 2.0, pal.accent);
                 }
                 if let Some(c) = o.caret {
-                    p.fill(c, 0.8, st.pal.accent);
+                    p.fill(c, 0.8, pal.accent);
                 }
             });
             p.unclip();
@@ -465,7 +468,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     });
     out
 }
-fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
+fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, top_bg: Option<Color>) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
@@ -490,8 +493,9 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                     parts.push((What::Island(Island::Apps), dock));
                 }
                 for (what, r) in parts {
-                    glass(p, st, r, views::radius(st, &what, r.h));
-                    view(p, st, ctx, &what, r);
+                    let pal = if what == What::TopBar { Palette::for_bg(top_bg.unwrap_or(rgb(0x3a4a7a)), st.base_accent(), st.cfg.look.tint) } else { st.pal };
+                    glass(p, &pal, r, views::radius(st, &what, r.h));
+                    view_with_palette(p, st, pal, ctx, &what, r);
                 }
             }
             None => {
@@ -499,13 +503,13 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(st, &what, r.h));
+                    glass(p, &st.pal, r, views::radius(st, &what, r.h));
                     view(p, st, ctx, &what, r);
                 }
             }
             Some(x) => {
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
-                glass(p, st, r, views::radius(st, x, r.h));
+                glass(p, &st.pal, r, views::radius(st, x, r.h));
                 view(p, st, ctx, x, r);
             }
         }
@@ -514,7 +518,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 }
 
 /// A made-up day, so that every view has something to show.
-fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
+fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> (State, Option<Color>) {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
     cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
@@ -533,6 +537,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         st.accent = a;
         st.cfg.bar.order.retain(|i| *i != Island::Wallpaper);
     }
+    let mut top_bg = None;
     if let Some(mut p) = picture {
         match accent {
             Some(a) => {
@@ -544,6 +549,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
                 p.blur(9);
             }
         }
+        top_bg = smooth_core::color::top_strip_color(&p.bgra, p.w, p.h, views::bar::H / 1080.0);
         st.wallpaper = Some(Bitmap::new(p.w, p.h, p.bgra));
     }
     st.pal = Palette::new(dark, st.accent, st.cfg.look.tint);
@@ -703,5 +709,5 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
     st.wallpapers = os::wallpaper::choices(12);
     st.towns = vec![];
-    st
+    (st, top_bg)
 }

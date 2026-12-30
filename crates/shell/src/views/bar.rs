@@ -47,6 +47,7 @@ struct Flow<'u, 'a, 'p> {
     c: Palette,
     x: f32,
     h: f32,
+    top_bar: bool,
 }
 impl<'a, 'p> Flow<'_, 'a, 'p> {
     fn add(&mut self, w: f32, f: impl FnOnce(&mut Ui<'a, 'p>, Rect)) {
@@ -73,7 +74,7 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 }
 
 pub fn size_at_height(st: &State, sh: &Shared, ctx: Ctx, i: Island, h: f32) -> (f32, f32) {
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h, top_bar: false };
     island(&mut f, st, ctx, i);
     (f.x.ceil(), h)
 }
@@ -113,7 +114,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
     let sh = ui.p.shared();
     let a = ui.p.area();
     add_whole_spot(ui, i, a, a.h / 2.0);
-    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
+    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h, top_bar: false }, st, ctx, i);
 }
 pub fn draw_top_bar(ui: &mut Ui) {
     let (st, ctx, c) = (ui.st, ui.ctx, ui.c);
@@ -122,7 +123,7 @@ pub fn draw_top_bar(ui: &mut Ui) {
     for (i, r) in sections {
         let spot_r = if i == Island::ShowDesktop { rect(r.x + 2.0, 4.0, r.w - 4.0, r.h - 8.0) } else { rect(r.x, 4.0, r.w, r.h - 8.0) };
         add_whole_spot(ui, i, spot_r, (spot_r.h / 2.0).min(16.0));
-        island(&mut Flow { ui: Some(ui), sh, c, x: r.x, h: r.h }, st, ctx, i);
+        island(&mut Flow { ui: Some(ui), sh, c, x: r.x, h: r.h, top_bar: true }, st, ctx, i);
     }
 }
 
@@ -682,7 +683,23 @@ fn pill(f: &mut Flow, st: &State) {
             });
             f.gap(if compact { 12.0 } else { 14.0 });
             let (ww, wh) = if compact { (24.0, 18.0) } else { (26.0, 20.0) };
-            f.add(ww, |ui, r| ui.out.wave = Some((r.center(ww, wh), music_color(st))));
+            let top_bar = f.top_bar;
+            f.add(ww, |ui, r| {
+                let wave = if top_bar {
+                    c.accent
+                } else {
+                    st.cover
+                        .as_ref()
+                        .and_then(|k| k.2)
+                        .filter(|_| st.cfg.look.album_colour)
+                        .map(|col| {
+                            let target = if c.dark { Color::WHITE } else { Color::BLACK };
+                            smooth_core::color::ensure_contrast(col, c.solid, target, 4.5)
+                        })
+                        .unwrap_or(c.accent)
+                };
+                ui.out.wave = Some((r.center(ww, wh), wave));
+            });
             f.gap(if compact { 12.0 } else { 16.0 });
         }
         Pill::Timer => {

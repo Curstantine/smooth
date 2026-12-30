@@ -27,6 +27,7 @@ pub struct Cx<'a> {
     pub ctx: Ctx,
     pub scale: f32,
     pub lens: &'a Lens,
+    pub text_shadow: bool,
 }
 
 const TILE: f32 = 480.0;
@@ -249,11 +250,12 @@ pub struct Page {
     focus: Option<Frame>,
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
-    marquee: Option<(Rect, String, Marquee)>,
+    marquee: Option<(Rect, String, bool, Marquee)>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
     turned: bool,
+    shadow: bool,
     /// Follows the pointer, so it is not told where to be.
     pub held: Option<String>,
     pub out: Out,
@@ -282,6 +284,7 @@ impl Page {
             sprites: HashMap::new(),
             gone: vec![],
             turned: false,
+            shadow: false,
             held: None,
             out: Out::default(),
         })
@@ -321,6 +324,7 @@ impl Page {
             views::draw(&mut ui, w);
             out = ui.out;
         })?;
+        self.set_shadow(cx.text_shadow, k)?;
         self.out = out;
         self.parts(cx)?;
         self.sprites(cx)?;
@@ -411,18 +415,18 @@ impl Page {
         match self.out.marquee.clone() {
             Some((r, t, s)) => {
                 let r = px(r, k);
-                if self.marquee.as_ref().is_none_or(|m| m.0 != r || m.1 != t) {
+                if self.marquee.as_ref().is_none_or(|m| m.0 != r || m.1 != t || m.2 != cx.text_shadow) {
                     if let Some(m) = self.marquee.take() {
-                        self.drop_part(&m.2.visual);
+                        self.drop_part(&m.3.visual);
                     }
-                    let m = Marquee::new(cx.gfx, r, k, &t, s)?;
+                    let m = Marquee::new(cx.gfx, r, k, &t, s, cx.text_shadow)?;
                     kids.InsertAtTop(&m.visual)?;
-                    self.marquee = Some((r, t, m));
+                    self.marquee = Some((r, t, cx.text_shadow, m));
                 }
             }
             None => {
                 if let Some(m) = self.marquee.take() {
-                    self.drop_part(&m.2.visual);
+                    self.drop_part(&m.3.visual);
                 }
             }
         }
@@ -572,6 +576,14 @@ impl Page {
             scale(&p.visual, on.map(|_| 0.3), 1.0, on, after)?;
         }
         Ok(())
+    }
+    /// Enable or clear a subtle drop shadow behind the painted chrome layer.
+    pub fn set_shadow(&mut self, on: bool, scale: f32) -> Result<()> {
+        if self.shadow == on {
+            return Ok(());
+        }
+        self.shadow = on;
+        self.chrome.set_shadow(on.then_some((3.5 * scale, (1.0 * scale).round(), 0.48)))
     }
     /// The mark lies on its side while Start is open.
     pub fn turn(&mut self, cx: &Cx, on: bool) -> Result<()> {

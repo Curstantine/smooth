@@ -169,7 +169,63 @@ pub fn color_close(a: Color, b: Color) -> bool {
 
 /// Whether dark foreground text has higher contrast than light text against `bg`.
 pub fn prefer_dark_text(bg: Color) -> bool {
-    bg.contrast(rgb(0x16161a)) > bg.contrast(rgb(0xf6f6f8))
+    bg.contrast(Color::BLACK) > bg.contrast(Color::WHITE)
+}
+
+/// Average colour of the top `frac` (0–1) of a top-down 32-bit BGRA image.
+pub fn top_strip_color(bgra: &[u8], w: u32, h: u32, frac: f32) -> Option<Color> {
+    let row_bytes = (w as usize).checked_mul(4)?;
+    if w == 0 || h == 0 || bgra.len() < row_bytes.checked_mul(h as usize)? {
+        return None;
+    }
+    let rows = ((h as f32 * frac.clamp(0.0, 1.0)).ceil() as usize).clamp(1, h as usize);
+    let (mut sr, mut sg, mut sb, mut n) = (0u64, 0u64, 0u64, 0u64);
+    for p in bgra[..rows * row_bytes].as_chunks::<4>().0 {
+        sb += p[0] as u64;
+        sg += p[1] as u64;
+        sr += p[2] as u64;
+        n += 1;
+    }
+    (n > 0).then_some(Color { r: sr as f32 / (n as f32 * 255.0), g: sg as f32 / (n as f32 * 255.0), b: sb as f32 / (n as f32 * 255.0), a: 1.0 })
+}
+
+/// Pull `fg` towards `towards` just enough to meet `min_ratio` contrast against `bg`.
+pub fn ensure_contrast(fg: Color, bg: Color, towards: Color, min_ratio: f32) -> Color {
+    if fg.contrast(bg) >= min_ratio {
+        return fg;
+    }
+    if towards.contrast(bg) < min_ratio {
+        return towards;
+    }
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..10 {
+        let mid = (lo + hi) * 0.5;
+        if fg.mix(towards, mid).contrast(bg) >= min_ratio {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    fg.mix(towards, hi)
+}
+
+fn ensure_alpha_contrast(fg_rgb: Color, base_alpha: f32, max_alpha: f32, bg: Color, min_ratio: f32) -> Color {
+    if bg.mix(fg_rgb, base_alpha).contrast(bg) >= min_ratio {
+        return fg_rgb.alpha(base_alpha);
+    }
+    if bg.mix(fg_rgb, max_alpha).contrast(bg) < min_ratio {
+        return fg_rgb.alpha(max_alpha);
+    }
+    let (mut lo, mut hi) = (base_alpha, max_alpha);
+    for _ in 0..10 {
+        let mid = (lo + hi) * 0.5;
+        if bg.mix(fg_rgb, mid).contrast(bg) >= min_ratio {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    fg_rgb.alpha(hi)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -278,6 +334,26 @@ impl Palette {
             }
         }
     }
+
+    /// Build a macOS-style monochrome, high-opacity top-bar palette for `bg`,
+    /// reserving colour for semantic status and privacy indicators.
+    pub fn for_bg(bg: Color, accent: Color, strength: f32) -> Self {
+        let dark = !prefer_dark_text(bg);
+        let mut p = Self::new(dark, accent, strength);
+        let target = if dark { Color::WHITE } else { Color::BLACK };
+        let base_text = if dark { Color::WHITE } else { rgb(0x16161a) };
+        p.text = ensure_contrast(base_text, bg, target, 4.5);
+        p.dim = ensure_alpha_contrast(target, if dark { 0.82 } else { 0.80 }, 0.94, bg, 4.5);
+        p.faint = ensure_alpha_contrast(target, 0.58, 0.78, bg, 3.0);
+        p.track = if dark { Color::WHITE.alpha(0.22) } else { Color::BLACK.alpha(0.16) };
+        p.glow = if dark { Color::WHITE.alpha(0.12) } else { Color::BLACK.alpha(0.08) };
+        p.accent = p.text;
+        p.on_accent = if dark { rgb(0x101014) } else { Color::WHITE };
+        p.good = ensure_contrast(p.good, bg, target, 3.5);
+        p.warn = ensure_contrast(p.warn, bg, target, 3.5);
+        p.bad = ensure_contrast(p.bad, bg, target, 3.5);
+        p
+    }
 }
 
 #[cfg(test)]
@@ -369,5 +445,51 @@ mod tests {
         assert!(!prefer_dark_text(rgb(0x1e1e1e)));
         assert!(color_close(rgb(0x202124), rgb(0x212225)));
         assert!(!color_close(rgb(0x202124), rgb(0x303134)));
+    }
+    #[test]
+    fn palette_for_bg_keeps_contrast_across_backgrounds() {
+        let mut bgs: Vec<Color> = (0u8..=255).step_by(5).map(|v| rgb(((v as u32) << 16) | ((v as u32) << 8) | v as u32)).collect();
+        for v in 0x70u8..=0x85 {
+            bgs.push(rgb(((v as u32) << 16) | ((v as u32) << 8) | v as u32));
+        }
+        for hex in [0x2b579a, 0x217346, 0xfacc15, 0xdc2626, 0x22d3ee, 0x6d28d9, 0x1e1e1e, 0xf3f3f3] {
+            bgs.push(rgb(hex));
+        }
+        for bg in bgs {
+            for accent_hex in [0x3b82f6, 0x22c55e, 0xfacc15, 0x7aa2f7] {
+                let p = Palette::for_bg(bg, rgb(accent_hex), 0.7);
+                assert!(p.text.contrast(bg) >= 4.5, "text contrast on {} with accent #{accent_hex:06x}: {}", bg.hex(), p.text.contrast(bg));
+                assert_eq!(p.accent, p.text, "accent must stay monochrome on top bar");
+                assert!(p.dim.a >= 0.80, "dim alpha too low on {}: {}", bg.hex(), p.dim.a);
+                assert!(p.good.contrast(bg) >= 3.5, "good contrast on {}: {}", bg.hex(), p.good.contrast(bg));
+                assert!(p.warn.contrast(bg) >= 3.5, "warn contrast on {}: {}", bg.hex(), p.warn.contrast(bg));
+                assert!(p.bad.contrast(bg) >= 3.5, "bad contrast on {}: {}", bg.hex(), p.bad.contrast(bg));
+                let target = if p.dark { Color::WHITE } else { Color::BLACK };
+                if bg.mix(target, 0.94).contrast(bg) >= 4.5 {
+                    let dim_shown = bg.mix(p.dim, p.dim.a);
+                    assert!(dim_shown.contrast(bg) >= 4.5, "dim contrast on {}: {} (a={})", bg.hex(), dim_shown.contrast(bg), p.dim.a);
+                }
+            }
+        }
+        let dark_pal = Palette::for_bg(rgb(0x1e1e1e), rgb(0x7aa2f7), 0.7);
+        assert_eq!(dark_pal.text, Color::WHITE);
+        assert!(dark_pal.good.hsl().1 > 0.1 && dark_pal.warn.hsl().1 > 0.1 && dark_pal.bad.hsl().1 > 0.1);
+        let light_pal = Palette::for_bg(rgb(0xf3f3f3), rgb(0x7aa2f7), 0.7);
+        assert_eq!(light_pal.text, rgb(0x16161a));
+        assert!(light_pal.good.hsl().1 > 0.1 && light_pal.warn.hsl().1 > 0.1 && light_pal.bad.hsl().1 > 0.1);
+    }
+    #[test]
+    fn top_strip_color_samples_only_top_rows() {
+        assert_eq!(top_strip_color(&[], 0, 0, 0.1), None);
+        assert_eq!(top_strip_color(&[0; 16], 20, 20, 0.1), None);
+        let mut bgra = Vec::with_capacity(20 * 20 * 4);
+        for y in 0..20 {
+            let v = if y < 2 { 255u8 } else { 0u8 };
+            for _ in 0..20 {
+                bgra.extend_from_slice(&[v, v, v, 255]);
+            }
+        }
+        let c = top_strip_color(&bgra, 20, 20, 0.1).unwrap();
+        assert_eq!(c.hex(), "#ffffff");
     }
 }
