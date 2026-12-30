@@ -9,7 +9,6 @@ use smooth_core::date::minutes;
 use smooth_core::i18n::{capital, english, percent, plural, tr, weekday_alone};
 use smooth_core::release::Version;
 use smooth_core::search::mentions;
-use smooth_core::stash::Stash;
 use smooth_core::tasks::Aside;
 use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};

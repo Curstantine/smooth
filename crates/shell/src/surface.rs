@@ -8,7 +8,7 @@ use smooth_compose::parts::{glide, push, soft_edges, Caret, Frame, Lens, Marquee
 use smooth_compose::play;
 use smooth_compose::reading::reads_rtl;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
-use smooth_core::color::Color;
+use smooth_core::color::{Color, Palette};
 use smooth_core::config::Edge;
 use smooth_core::date::Date;
 use smooth_core::start::{Target, Tile, Zone};
@@ -25,6 +25,7 @@ use windows_numerics::{Vector2, Vector3};
 pub struct Cx<'a> {
     pub gfx: &'a Rc<Gfx>,
     pub st: &'a State,
+    pub pal: Palette,
     pub motion: Motion,
     pub ctx: Ctx,
     pub scale: f32,
@@ -119,7 +120,7 @@ struct Body {
 
 /// What shows where the pointer is: a light, or a frame in a contrast theme.
 fn hover(cx: &Cx, area: (f32, f32)) -> Result<Frame> {
-    let pal = &cx.st.pal;
+    let pal = &cx.pal;
     match pal.edge {
         Some(_) => Frame::new(cx.gfx, area, (2.0 * cx.scale).round(), pal.accent),
         None => Frame::new(cx.gfx, area, 0.0, pal.glow),
@@ -140,7 +141,7 @@ impl Body {
         let hover = hover(cx, (a.w, total * k))?;
         scroller.Children()?.InsertAtTop(&hover.visual)?;
         let thumb = c.CreateSpriteVisual()?;
-        thumb.SetBrush(&c.CreateColorBrushWithColor(smooth_compose::glass::ui_color(cx.st.pal.faint))?)?;
+        thumb.SetBrush(&c.CreateColorBrushWithColor(smooth_compose::glass::ui_color(cx.pal.faint))?)?;
         thumb.SetOpacity(0.0)?;
         clip.Children()?.InsertAtTop(&thumb)?;
         host.Children()?.InsertAtTop(&clip)?;
@@ -194,7 +195,7 @@ impl Body {
             let out = &mut self.out;
             l.paint(self.area.w, h, k, |p| {
                 p.inner(rect(0.0, -y, self.area.w, self.total), |p| {
-                    let mut ui = Ui::new(p, cx.st, cx.ctx);
+                    let mut ui = Ui::with_palette(p, cx.st, cx.pal, cx.ctx);
                     if self.day.is_some() {
                         views::day(&mut ui);
                     } else {
@@ -218,7 +219,7 @@ impl Body {
         match self.out.ring {
             Some((r, q)) => {
                 if self.ring.is_none() {
-                    let f = Frame::new(cx.gfx, (self.area.w * k, self.total * k), (2.0 * k).round(), cx.st.pal.accent)?;
+                    let f = Frame::new(cx.gfx, (self.area.w * k, self.total * k), (2.0 * k).round(), cx.pal.accent)?;
                     kids.InsertAtTop(&f.visual)?;
                     self.ring = Some(f);
                 }
@@ -233,7 +234,7 @@ impl Body {
         match (self.out.caret, &self.caret) {
             (Some(r), Some(c)) => c.place(px(r, k))?,
             (Some(r), None) => {
-                let c = Caret::new(cx.gfx, cx.st.pal.accent)?;
+                let c = Caret::new(cx.gfx, cx.pal.accent)?;
                 kids.InsertAtTop(&c.visual)?;
                 c.place(px(r, k))?;
                 self.caret = Some(c);
@@ -289,7 +290,7 @@ impl Body {
                 };
                 if fresh || was_group != group || layer.stale() || prev.w != r.w || prev.h != r.h {
                     layer.paint(cell.w, cell.h, cx.scale, |p| {
-                        let ui = Ui::new(p, cx.st, cx.ctx);
+                        let ui = Ui::with_palette(p, cx.st, cx.pal, cx.ctx);
                         views::start::paint_tile(&ui, ui.p.area(), tile, d.preview(i));
                     })?;
                 }
@@ -597,7 +598,7 @@ impl Page {
         }
         let mut out = Out::default();
         self.chrome.paint(at.w, at.h, k, |p| {
-            let mut ui = Ui::new(p, cx.st, cx.ctx);
+            let mut ui = Ui::with_palette(p, cx.st, cx.pal, cx.ctx);
             views::draw(&mut ui, w);
             out = ui.done();
         })?;
@@ -628,7 +629,7 @@ impl Page {
     }
 
     fn parts(&mut self, cx: &Cx, soft: bool) -> Result<()> {
-        let (k, pal, kids) = (cx.scale, &cx.st.pal, self.root.Children()?);
+        let (k, pal, kids) = (cx.scale, &cx.pal, self.root.Children()?);
         let area = (self.size.w, self.size.h);
         match self.out.ring {
             Some((r, q)) => {
@@ -784,7 +785,7 @@ impl Page {
                         let more = if s.magnify { 2.0 } else { 1.0 };
                         l.paint(s.r.w, s.r.h, k * more, |p| {
                             let a = p.area();
-                            draw_sprite(p, &cx.st.pal, &s.draw, a)
+                            draw_sprite(p, &cx.pal, &s.draw, a)
                         })?;
                         l.stretch()?;
                         l.visual.SetSize(Vector2 { X: r.w, Y: r.h })?;
@@ -907,7 +908,7 @@ impl Page {
         }
         let time = cx.motion.bloom();
         let Some(((x, y), (r, q))) = at.zip(self.spot(p).and_then(|s| Some((s.r, s.glow?)))).filter(|_| !time.is_zero()) else { return Ok(()) };
-        let c = cx.st.pal.glow;
+        let c = cx.pal.glow;
         let light = c.alpha((c.a * 3.2).min(0.5));
         // Above what is painted, below what moves.
         let (host, above, x, y): (_, Visual, _, _) = match self.part(p) {
@@ -922,7 +923,7 @@ impl Page {
 
     pub fn drag_icon(&self, cx: &Cx, tile: &smooth_core::start::Tile) -> Result<DragIcon> {
         let layer = cx.gfx.layer()?;
-        layer.paint(DRAG_SIZE, DRAG_SIZE, cx.scale, |p| views::start::drag_icon(&Ui::new(p, cx.st, cx.ctx), tile))?;
+        layer.paint(DRAG_SIZE, DRAG_SIZE, cx.scale, |p| views::start::drag_icon(&Ui::with_palette(p, cx.st, cx.pal, cx.ctx), tile))?;
         layer.visual.SetOpacity(0.85)?;
         self.above.Children()?.InsertAtTop(&layer.visual)?;
         Ok(DragIcon { host: self.above.clone(), layer })
@@ -1049,7 +1050,7 @@ impl Page {
         }
         let Some((p, r, q)) = p.and_then(|p| self.spot(p).map(|s| (p, s.r, s.glow.unwrap_or(10.0)))) else { return Ok(()) };
         let k = cx.scale;
-        let make = |w: f32, h: f32| Frame::new(cx.gfx, (w, h), (2.0 * k).round(), cx.st.pal.text);
+        let make = |w: f32, h: f32| Frame::new(cx.gfx, (w, h), (2.0 * k).round(), cx.pal.text);
         match p {
             Place::Chrome(_) => {
                 if self.focus.is_none() {
@@ -1190,7 +1191,7 @@ impl Surface {
         if matches!(what, What::TopBar) {
             glass.top_bar()?;
         }
-        glass.style(style, &cx.st.pal)?;
+        glass.style(style, &cx.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what, cx.ctx.monitor), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
@@ -1255,7 +1256,7 @@ impl Surface {
             let mut fill = || -> Result<()> {
                 // The selection frame crosses over from the old page.
                 if let Some(at) = ring {
-                    let f = Frame::new(cx.gfx, (px(r, cx.scale).w, px(r, cx.scale).h), (2.0 * cx.scale).round(), cx.st.pal.accent)?;
+                    let f = Frame::new(cx.gfx, (px(r, cx.scale).w, px(r, cx.scale).h), (2.0 * cx.scale).round(), cx.pal.accent)?;
                     f.go(at, 12.0 * cx.scale, None, Duration::ZERO)?;
                     next.root.Children()?.InsertAtTop(&f.visual)?;
                     next.size = px(r, cx.scale);
@@ -1282,7 +1283,7 @@ impl Surface {
     }
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
-        self.glass.style(style, &cx.st.pal)?;
+        self.glass.style(style, &cx.pal)?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }

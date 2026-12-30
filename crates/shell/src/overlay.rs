@@ -10,7 +10,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, Glass, GlassStyle, Layer, Shape, Thumbs};
-use smooth_core::color::Color;
+use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Backing, Corner, Edge, Island, StartAt, SwitcherAt, TrayDrop};
 use smooth_core::layout::Seat;
 use smooth_core::{rect, Rect};
@@ -245,6 +245,9 @@ pub struct Overlay {
     strip: Option<Strip>,
     strip_tries: u8,
     pub bar: Vec<(Island, Surface)>,
+    top_bar: Option<Surface>,
+    top_bar_bg: Option<Color>,
+    top_bar_matched: Option<Color>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
     pop: Option<Surface>,
@@ -338,6 +341,9 @@ impl Overlay {
             strip: None,
             strip_tries: 0,
             bar: vec![],
+            top_bar: None,
+            top_bar_bg: None,
+            top_bar_matched: None,
             carriers: vec![],
             pop: None,
             sheet: None,
@@ -419,6 +425,27 @@ impl Overlay {
     }
 
     /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
+    pub fn top_bar_pal(&self, st: &State) -> Palette {
+        match self.top_bar_bg {
+            Some(bg) => Palette::for_bg(bg, st.base_accent(), st.cfg.look.tint),
+            None => Palette::for_bg(if st.pal.dark { Color::BLACK } else { Color::WHITE }, st.base_accent(), st.cfg.look.tint),
+        }
+    }
+    /// Update the adaptive top-bar background/matched tint and repaint only when contrast polarity changes.
+    pub fn set_top_bar_color(&mut self, st: &State, motion: Motion, bg: Option<Color>, matched: Option<Color>) -> Result<()> {
+        let old_pal = self.top_bar_pal(st);
+        self.top_bar_bg = bg;
+        self.top_bar_matched = matched;
+        let new_pal = self.top_bar_pal(st);
+        if let Some(s) = self.top_bar.as_mut() {
+            s.glass.match_color(matched, if motion.reduced { Duration::ZERO } else { Duration::from_millis(180) })?;
+            if old_pal != new_pal {
+                let cx = Cx { gfx: &self.gfx, st, pal: new_pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+                s.redo(&cx, &self.style)?;
+            }
+        }
+        Ok(())
+    }
     pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
         let backdrop = match wall {
             _ if solid => Backdrop::Solid,
@@ -435,10 +462,15 @@ impl Overlay {
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st), self.edge.inward(-1.0))?;
         self.feel(st)?;
         let mut done = Ok(());
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.note, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             // As in `refresh`, one that fails does not keep the others from it.
             done = done.and(s.redo(&cx, &self.style));
+        }
+        let top_pal = self.top_bar_pal(st);
+        if let Some(s) = self.top_bar.as_mut() {
+            let tcx = Cx { gfx: &self.gfx, st, pal: top_pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+            done = done.and(s.redo(&tcx, &self.style));
         }
         if let Some(b) = &self.band {
             b.style(&self.style, &st.pal)?;
@@ -588,7 +620,11 @@ impl Overlay {
         let owner = |w: &What| grows_from(st, w).filter(|o| st.islands_on(self.m.id).any(|i| i == *o));
         let grown = panel.as_ref().and_then(|p| Some((owner(&p.what)?, views::size(st, &sh, self.ctx, &p.what))));
         let edge = self.edge;
-        let mut places = arrange(st, &sh, &mut self.ctx, panel.as_ref(), grown);
+        let mut places = if st.cfg.bar.bar_mode {
+            layout::dock_rect(st, &sh, &mut self.ctx).into_iter().map(|r| (Island::Apps, r)).collect()
+        } else {
+            arrange(st, &sh, &mut self.ctx, panel.as_ref(), grown)
+        };
         // Adding a pin changes the width of the whole bar. Keep the switches under the pointer.
         if let Some(what @ What::Quick(Quick::Tray | Quick::Main)) = panel.as_ref().map(|p| &p.what) {
             if let Some(x) = self.surface(Slot::Bar(Island::Status)).filter(|s| s.what == *what).map(|s| s.rect.x) {
@@ -625,7 +661,7 @@ impl Overlay {
             Some(Shape { rect: px(r, scale), radius: views::radius(st, &What::Island(i), (r.w, r.h)) * scale })
         };
         let source_was = panel.as_ref().and_then(|p| source(&p.what, &self.bar));
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let size = (self.m.w as f32, self.m.h as f32);
         let first = self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
@@ -717,13 +753,35 @@ impl Overlay {
             self.leaving.push((s, c));
         }
 
+        if st.cfg.bar.bar_mode {
+            let r = layout::top_bar_rect(self.ctx);
+            let tcx = Cx { gfx: &self.gfx, st, pal: self.top_bar_pal(st), motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+            match self.top_bar.as_mut() {
+                Some(s) => note(s.update(&tcx, &What::TopBar, r, dirty, None)),
+                None => match Surface::new(&tcx, &self.style, size, &What::TopBar, r, (0.0, 0.0)) {
+                    Ok(s) => {
+                        let _ = self.bars.Children().and_then(|k| k.InsertAtBottom(&s.glass.root));
+                        let _ = s.glass.match_color(self.top_bar_matched, Duration::ZERO);
+                        let _ = s.glass.show();
+                        self.top_bar = Some(s);
+                    }
+                    Err(e) => note(Err(e)),
+                },
+            }
+            if let Some(s) = &self.top_bar {
+                let _ = if self.side == Side::Gone { s.glass.hide() } else { s.glass.show() };
+            }
+        } else if let Some(s) = self.top_bar.take() {
+            let _ = self.bars.Children().and_then(|k| k.Remove(&s.glass.root));
+        }
+
         self.unite(st, motion, held.map(|h| h.0))?;
         self.trace(st, motion)?;
         self.feel(st)?;
         if first {
             self.carry(st, motion, None, |i| self.side.shows(i).then_some(true));
         }
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
         let floating =
@@ -850,7 +908,7 @@ impl Overlay {
         let (r, by) = layout::aside(self.ctx, (s.rect.w, s.rect.h), by);
         if r != s.rect {
             let what = s.what.clone();
-            let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+            let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
             let _ = s.update(&cx, &what, r, 0, None);
             self.mask(st);
         }
@@ -878,7 +936,7 @@ impl Overlay {
         if cargo.is_none() && self.cargo.is_none() && self.target.is_none() {
             return Ok(());
         }
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let size = (self.m.w as f32, self.m.h as f32);
         let card = cargo.and_then(|c| Some((What::Carried(c.win), self.carried(c)?)));
         match (self.cargo.as_mut(), &card) {
@@ -1091,19 +1149,20 @@ impl Overlay {
             Slot::Note => self.note.as_ref(),
             Slot::Sheet => self.sheet.as_ref(),
             Slot::Pop => self.pop.as_ref(),
-            Slot::TopBar => None,
+            Slot::TopBar => self.top_bar.as_ref(),
             Slot::Bar(i) => self.bar.iter().find(|b| b.0 == i).map(|b| &b.1),
         }
     }
     /// Do something to a surface that may paint.
     pub fn with<R>(&mut self, st: &State, motion: Motion, s: Slot, f: impl FnOnce(&Cx, &mut Surface) -> R) -> Option<R> {
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let pal = if s == Slot::TopBar { self.top_bar_pal(st) } else { st.pal };
+        let cx = Cx { gfx: &self.gfx, st, pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let surface = match s {
             Slot::Menu => self.menu.as_mut(),
             Slot::Note => self.note.as_mut(),
             Slot::Sheet => self.sheet.as_mut(),
             Slot::Pop => self.pop.as_mut(),
-            Slot::TopBar => None,
+            Slot::TopBar => self.top_bar.as_mut(),
             Slot::Bar(i) => self.bar.iter_mut().find(|b| b.0 == i).map(|b| &mut b.1),
         }?;
         Some(f(&cx, surface))
@@ -1138,6 +1197,9 @@ impl Overlay {
         // An open panel covers its neighbours.
         let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
         slots.extend(open.into_iter().chain(rest).map(|b| Slot::Bar(b.0)));
+        if self.top_bar.is_some() && self.side != Side::Gone {
+            slots.push(Slot::TopBar);
+        }
         slots.into_iter().find_map(|s| {
             let f = self.surface(s)?;
             let below = || {
@@ -1211,7 +1273,7 @@ impl Overlay {
     /// Send islands over the edge (`false`) or bring them back (`true`), in a wave that starts at
     /// `from`, a place along the bar, or ends there. Returns how long the last one is on its way.
     fn carry(&self, st: &State, motion: Motion, from: Option<f32>, which: impl Fn(Island) -> Option<bool>) -> Duration {
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let x = from.unwrap_or(self.edge.turn((self.ctx.w, self.ctx.h)).0 / 2.0);
         // The pill alone comes out from below itself.
         let far = |s: Seat| if self.alone { 0.0 } else { (s.at - x).max(x - s.end()).max(0.0) };
@@ -1259,6 +1321,9 @@ impl Overlay {
             self.alone = alone;
         }
         let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
+        if let Some(s) = &self.top_bar {
+            let _ = if side == Side::Gone { s.glass.hide() } else { s.glass.show() };
+        }
         if side == Side::Gone {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
             self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));

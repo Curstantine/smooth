@@ -69,6 +69,8 @@ pub enum Tick {
     Windows,
     /// Is anything covering a screen?
     Look,
+    /// Sample window header colours for the adaptive top bar.
+    BarColor,
     Cover,
     /// The room for windows has changed.
     Rooms,
@@ -237,6 +239,7 @@ pub struct Services {
     pub power: Sender<power::Pick>,
     pub stats: Sender<Option<stats::Ask>>,
     pub clips: Sender<bool>,
+    pub bar_color: Sender<(u64, Vec<jobs::BarSample>)>,
     pub loader: Loader,
 }
 impl Services {
@@ -339,6 +342,8 @@ pub struct App {
     /// Screens covered by something that is full screen, and those where a window reaches the bar.
     pub covered: Vec<isize>,
     reached: Vec<isize>,
+    bar_sample_seq: u64,
+    wall_bar_colors: HashMap<isize, Color>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
     pub game: bool,
@@ -467,6 +472,7 @@ impl App {
             power: power::schemes(link.post(Msg::Schemes)),
             stats: jobs::stats(&link),
             clips: jobs::clips(&link),
+            bar_color: jobs::bar_color(&link),
             loader: Loader::new(&link),
         };
         let writer = {
@@ -526,6 +532,8 @@ impl App {
             tray_menu: None,
             covered: vec![],
             reached: vec![],
+            bar_sample_seq: 0,
+            wall_bar_colors: HashMap::new(),
             revealed: None,
             game: false,
             xbox: false,
@@ -1010,7 +1018,15 @@ impl App {
                     // Over a program that runs as administrator no keys are heard.
                     self.look_at_keyboard();
                 }
+                if self.st.cfg.bar.bar_mode && self.st.cfg.bar.match_window {
+                    self.sample_bar_colors();
+                }
                 self.after(Tick::Look, self.pause());
+            }
+            Tick::BarColor => {
+                if self.st.cfg.bar.bar_mode && self.st.cfg.bar.match_window {
+                    self.sample_bar_colors();
+                }
             }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
@@ -1926,6 +1942,14 @@ impl App {
                 }
             }
             Msg::Wallpaper(small, accent, blurred) => {
+                for (id, p) in &small {
+                    if let Some(s) = self.screens.iter().find(|s| s.m.id == *id) {
+                        let frac = (views::bar::H * s.scale / s.m.h.max(1) as f32).clamp(0.01, 0.25);
+                        if let Some(col) = smooth_core::color::top_strip_color(&p.bgra, p.w, p.h, frac) {
+                            self.wall_bar_colors.insert(*id, col);
+                        }
+                    }
+                }
                 let other = replace_pictures(&mut st.desktops, small);
                 let glass = replace_pictures(&mut self.walls, blurred);
                 let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
@@ -1934,8 +1958,21 @@ impl App {
                     self.look();
                     self.restyle();
                 }
+                if self.st.cfg.bar.bar_mode && !self.st.cfg.bar.match_window {
+                    self.apply_wall_bar_colors();
+                }
                 if other {
                     self.dirty |= topic::WALL;
+                }
+            }
+            Msg::BarColors(seq, cols) => {
+                if seq == self.bar_sample_seq && self.st.cfg.bar.bar_mode && self.st.cfg.bar.match_window {
+                    for (mon, matched) in cols {
+                        if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == mon) {
+                            let bg = matched.or_else(|| self.wall_bar_colors.get(&mon).copied());
+                            let _ = s.set_top_bar_color(&self.st, self.motion, bg, matched);
+                        }
+                    }
                 }
             }
             Msg::DesktopChanged => self.wallpaper(),
@@ -2048,9 +2085,38 @@ impl App {
     pub fn wallpaper(&self) {
         let glass = self.wallpaper_glass();
         // The accent colour needs the main screen only.
-        let n = if glass || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
+        let n = if glass || self.st.cfg.bar.bar_mode || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
         let v = self.screens.iter().take(n).map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect();
         jobs::wallpaper(&self.link, v, glass);
+    }
+
+    fn apply_wall_bar_colors(&mut self) {
+        for s in &mut self.screens {
+            let bg = self.wall_bar_colors.get(&s.m.id).copied();
+            let _ = s.set_top_bar_color(&self.st, self.motion, bg, None);
+        }
+    }
+
+    fn sample_bar_colors(&mut self) {
+        let active = wins::foreground();
+        let mut reqs = Vec::new();
+        for s in &self.screens {
+            if s.side == Side::Gone {
+                continue;
+            }
+            let mon = (s.m.x, s.m.y, s.m.x + s.m.w, s.m.y + s.m.h);
+            let top_h = (views::bar::H * s.scale).round() as i32;
+            let hit = (active != 0 && self.index(active).is_none())
+                .then(|| wins::top_strip_sample(active, s.m.id, mon, top_h, s.scale))
+                .flatten();
+            if let Some(strip) = hit {
+                reqs.push((s.m.id, strip));
+            } else {
+                reqs.push((s.m.id, (0, 0, 0, 0)));
+            }
+        }
+        self.bar_sample_seq += 1;
+        let _ = self.to.bar_color.send((self.bar_sample_seq, reqs));
     }
 
     /// The screens that get a bar. Notes on the way which ones there are to choose from.
