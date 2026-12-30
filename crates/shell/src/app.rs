@@ -2123,6 +2123,7 @@ impl App {
     fn sample_bar_colors(&mut self) {
         let active = wins::foreground();
         let front = if self.index(active).is_some() { self.before } else { active };
+        let behind = wins::behind_desktop();
         let mut reqs = Vec::new();
         let mut fallback = Vec::new();
         for s in &self.screens {
@@ -2131,9 +2132,14 @@ impl App {
             }
             let mon = (s.m.x, s.m.y, s.m.x + s.m.w, s.m.y + s.m.h);
             let top_h = (views::bar::H * s.scale).round() as i32;
-            let hit = (front != 0 && self.index(front).is_none())
+            let hit = (front != 0 && self.index(front).is_none() && !behind.contains(&front))
                 .then(|| wins::top_strip_sample(front, s.m.id, mon, top_h, s.scale))
-                .flatten();
+                .flatten()
+                .or_else(|| {
+                    in_sight(&self.st.wins, &behind)
+                        .filter(|w| w.monitor == s.m.id && self.index(w.hwnd).is_none())
+                        .find_map(|w| wins::top_strip_sample(w.hwnd, s.m.id, mon, top_h, s.scale))
+                });
             if let Some(strip) = hit {
                 reqs.push((s.m.id, strip));
             } else {
