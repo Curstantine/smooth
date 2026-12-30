@@ -331,6 +331,7 @@ pub struct Config {
     pub alerts: Alerts,
     pub games: Games,
     pub feeds: Feeds,
+    pub clipboard: ClipboardCfg,
     pub ai: Ai,
     pub tools: Tools,
 }
@@ -1052,6 +1053,21 @@ pub struct Feeds {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct ClipboardCfg {
+    /// Maximum unpinned text, file, and code entries kept.
+    pub items: usize,
+    /// Maximum unpinned pictures kept.
+    pub pictures: usize,
+    /// Maximum total size of unpinned text entries, in KB (1000 bytes).
+    pub text_kb: u64,
+    /// Maximum total size of unpinned pictures, in MB (1000000 bytes).
+    pub picture_mb: u64,
+    /// Also save items marked as sensitive by password managers.
+    pub sensitive: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Ai {
     /// Read what T3 Code knows.
     pub t3: bool,
@@ -1309,6 +1325,16 @@ impl Default for Feeds {
         Self { github: String::new(), calendars: vec![], clipboard: true, skip_secrets: true, forget_days: 0, remember: Stash::OTHERS }
     }
 }
+impl Default for ClipboardCfg {
+    fn default() -> Self {
+        Self { items: Stash::OTHERS, pictures: Stash::PICTURES, text_kb: 1_500, picture_mb: 400, sensitive: false }
+    }
+}
+impl ClipboardCfg {
+    pub fn limits(&self) -> crate::stash::Limits {
+        crate::stash::Limits { pictures: self.pictures, others: self.items, picture_bytes: self.picture_mb.saturating_mul(1_000_000), text_bytes: self.text_kb.saturating_mul(1_000) }
+    }
+}
 
 impl Default for Ai {
     fn default() -> Self {
@@ -1384,6 +1410,7 @@ impl Config {
             alerts: section(&t, "alerts"),
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
+            clipboard: section(&t, "clipboard"),
             ai: section(&t, "ai"),
             tools: section(&t, "tools"),
         };
@@ -1432,6 +1459,10 @@ impl Config {
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
         self.home.break_minutes = self.home.break_minutes.clamp(0, 60);
+        self.clipboard.items = self.clipboard.items.clamp(1, 10_000);
+        self.clipboard.pictures = self.clipboard.pictures.clamp(1, 5_000);
+        self.clipboard.text_kb = self.clipboard.text_kb.clamp(10, 100_000);
+        self.clipboard.picture_mb = self.clipboard.picture_mb.clamp(1, 10_000);
         self.home.remind_minutes = self.home.remind_minutes.clamp(0, 24 * 60);
         self.home.timers = self.home.timers.map(|m| m.clamp(1, 180));
         self.feeds.remember = self.feeds.remember.clamp(10, 1000);

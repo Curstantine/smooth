@@ -247,6 +247,20 @@ fn lasting<S: Serializer>(items: &[StashItem], s: S) -> Result<S::Ok, S::Error> 
     s.collect_seq(items.iter().filter(|i| !i.passing()))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub pictures: usize,
+    pub others: usize,
+    pub picture_bytes: u64,
+    pub text_bytes: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self { pictures: Stash::PICTURES, others: Stash::OTHERS, picture_bytes: Stash::PICTURE_BYTES, text_bytes: Stash::TEXT_BYTES }
+    }
+}
+
 impl Stash {
     /// How many are kept unless something else is wanted, not counting pinned ones: pictures, and everything else.
     pub const PICTURES: usize = Self::pictures(Self::OTHERS);
@@ -261,6 +275,12 @@ impl Stash {
     }
     /// The same thing copied again moves up. Returns image files that fell out.
     pub fn push(&mut self, kind: StashKind, at: i64, picture: Option<Picture>) -> Vec<String> {
+        let most = self.most.unwrap_or(Self::OTHERS);
+        let limits = Limits { pictures: Self::pictures(most), others: most, picture_bytes: Self::PICTURE_BYTES, text_bytes: Self::TEXT_BYTES };
+        self.push_with(kind, at, picture, limits)
+    }
+    /// Same as `push`, enforcing the provided retention limits.
+    pub fn push_with(&mut self, kind: StashKind, at: i64, picture: Option<Picture>, limits: Limits) -> Vec<String> {
         let mut new = match self.items.iter().position(|x| x.kind == kind) {
             Some(i) => self.items.remove(i),
             None => {
@@ -275,12 +295,22 @@ impl Stash {
         }
         let image = new.is_image();
         self.items.insert(0, new);
-        self.trim(image)
+        self.trim_with(image, limits)
+    }
+    /// Trim both pictures and everything else down to `limits`. Returns image files that fell out.
+    pub fn trim_to(&mut self, limits: Limits) -> Vec<String> {
+        let mut gone = self.trim_with(false, limits);
+        gone.extend(self.trim_with(true, limits));
+        gone
     }
     /// Let go of the oldest ones of a kind while there are too many. The newest always stays.
     fn trim(&mut self, image: bool) -> Vec<String> {
         let most = self.most.unwrap_or(Self::OTHERS);
-        let (most, bytes) = if image { (Self::pictures(most), Self::PICTURE_BYTES) } else { (most, Self::TEXT_BYTES) };
+        let limits = Limits { pictures: Self::pictures(most), others: most, picture_bytes: Self::PICTURE_BYTES, text_bytes: Self::TEXT_BYTES };
+        self.trim_with(image, limits)
+    }
+    fn trim_with(&mut self, image: bool, limits: Limits) -> Vec<String> {
+        let (most, bytes) = if image { (limits.pictures, limits.picture_bytes) } else { (limits.others, limits.text_bytes) };
         let mut gone = vec![];
         loop {
             let of: Vec<usize> = (0..self.items.len()).filter(|&i| !self.items[i].pinned && self.items[i].is_image() == image).collect();
