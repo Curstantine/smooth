@@ -3802,6 +3802,17 @@ impl App {
         if now.bar.zone(Island::Wallpaper).is_some() && was.bar.zone(Island::Wallpaper).is_none() {
             self.wallpaper();
         }
+        if was.bar.bar_mode != now.bar.bar_mode || was.bar.match_window != now.bar.match_window || was.bar.dock_hide != now.bar.dock_hide {
+            if now.bar.bar_mode && !was.bar.bar_mode {
+                self.wallpaper();
+            }
+            if now.bar.bar_mode && now.bar.match_window {
+                self.sample_bar_colors();
+            } else if now.bar.bar_mode {
+                self.apply_wall_bar_colors();
+            }
+            self.look_around();
+        }
         self.dirty = topic::ALL;
     }
 
