@@ -63,8 +63,8 @@ pub enum Msg {
     Updated(Result<(), String>),
     /// The threads of T3 Code, if they could be read.
     Agents(Option<Vec<Agent>>),
-    /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
-    Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
+    /// A small picture of the desktop, its colour, blurred ones for glass, and top-strip colours by screen.
+    Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>, Vec<(isize, Option<Color>)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
@@ -137,14 +137,16 @@ pub struct Copied {
 
 /// Reads what was copied, when told that something was. Programs may take their time to hand it over,
 /// and a big picture takes a while to save.
-pub fn clips(link: &Link) -> Sender<()> {
-    let (tx, rx) = channel::<()>();
+pub fn clips(link: &Link) -> Sender<bool> {
+    let (tx, rx) = channel::<bool>();
     let link = link.clone();
     thread("clipboard", move || {
         let mut sequence = 0;
-        while rx.recv().is_ok() {
+        while let Ok(mut allow_sensitive) = rx.recv() {
             // Of several in a row only the last is still there.
-            while rx.try_recv().is_ok() {}
+            while let Ok(next) = rx.try_recv() {
+                allow_sensitive = next;
+            }
             // What we copied ourselves is already where it belongs.
             if os::clipboard::owner() == link.host {
                 continue;
@@ -152,7 +154,7 @@ pub fn clips(link: &Link) -> Sender<()> {
             // Asked first: the program may be gone once its picture has been read.
             let from = os::clipboard::owner_program().unwrap_or_default();
             let plain = |kind| Some(Copied { kind, picture: None, small: None });
-            let c = os::clipboard::read_changed(0, &mut sequence).and_then(|c| match c {
+            let c = os::clipboard::read_changed_with(0, &mut sequence, allow_sensitive).and_then(|c| match c {
                 os::clipboard::Clip::Text(t) => plain(StashKind::Text(t)),
                 os::clipboard::Clip::Files(f) => plain(StashKind::Files(f)),
                 os::clipboard::Clip::Image(p) => keep_picture(&p, None, &from),
@@ -577,21 +579,36 @@ fn read_antigravity(bin: PathBuf) -> Option<Plan> {
     plan
 }
 
-/// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
-pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {
+/// `screens`: `(id, x, y, width, height, top_frac)` for each monitor to sample the top bar strip.
+pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32, f32)>, blur: bool) {
     let link = link.clone();
     thread("wallpaper", move || {
-        let small = os::wallpaper::pixels(&os::wallpaper::current(main.0, main.1), 320, 180);
+        let main_pic = os::wallpaper::current(main.0, main.1);
+        let small = os::wallpaper::pixels(&main_pic, 320, 180);
         let accent = smooth_core::color::accent(&small.rgba());
-        let blurred = screens
-            .into_iter()
-            .map(|(id, x, y, w, h)| {
-                let mut p = os::wallpaper::pixels(&os::wallpaper::current(x + w / 2, y + h / 2), (w / 8).max(1) as u32, (h / 8).max(1) as u32);
+        let mut blurred = Vec::new();
+        let mut tops = Vec::with_capacity(screens.len());
+        for (id, x, y, w, h, top_frac) in screens {
+            let pic = os::wallpaper::current(x + w / 2, y + h / 2);
+            if blur {
+                let mut p = os::wallpaper::pixels(&pic, (w / 8).max(1) as u32, (h / 8).max(1) as u32);
+                let top = smooth_core::color::top_strip_color(&p.bgra, p.w, p.h, top_frac);
                 p.blur(9);
-                (id, p)
-            })
-            .collect();
-        link.send(Msg::Wallpaper(small, accent, blurred));
+                blurred.push((id, p));
+                tops.push((id, top));
+            } else {
+                let top = if pic == main_pic && (w as f32 / h.max(1) as f32 - 320.0 / 180.0).abs() < 0.05 {
+                    smooth_core::color::top_strip_color(&small.bgra, small.w, small.h, top_frac)
+                } else {
+                    let sw = 160u32;
+                    let sh = (sw as f32 * h.max(1) as f32 / w.max(1) as f32).round().max(1.0) as u32;
+                    let p = os::wallpaper::pixels(&pic, sw, sh);
+                    smooth_core::color::top_strip_color(&p.bgra, p.w, p.h, top_frac)
+                };
+                tops.push((id, top));
+            }
+        }
+        link.send(Msg::Wallpaper(small, accent, blurred, tops));
     });
 }
 

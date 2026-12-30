@@ -94,7 +94,7 @@ impl App {
         self.keep_as(k, None);
     }
     fn keep_as(&mut self, k: StashKind, p: Option<Picture>) {
-        let gone = self.st.stash.push(k, util::now(), p);
+        let gone = self.st.stash.push_with(k, util::now(), p, self.st.cfg.clipboard.limits());
         self.forget_pictures(gone);
     }
     /// The list has changed, and these pictures are no longer in it.

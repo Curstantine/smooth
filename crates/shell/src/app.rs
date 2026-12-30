@@ -131,7 +131,7 @@ pub struct Services {
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
     pub stats: Sender<StatsAsk>,
-    pub clips: Sender<()>,
+    pub clips: Sender<bool>,
     pub loader: Loader,
     pub bar_color: Sender<(u64, Vec<jobs::BarSample>)>,
 }
@@ -205,6 +205,7 @@ pub struct App {
     reached_dock: Vec<isize>,
     bar_targets: HashMap<isize, isize>,
     bar_sample_seq: u64,
+    wall_bar_colors: HashMap<isize, Color>,
     /// The screen where the pointer called the bar or dock back.
     pub revealed: Option<isize>,
     pub revealed_dock: Option<isize>,
@@ -320,6 +321,7 @@ impl App {
             reached_dock: vec![],
             bar_targets: HashMap::new(),
             bar_sample_seq: 0,
+            wall_bar_colors: HashMap::new(),
             revealed: None,
             revealed_dock: None,
             game: false,
@@ -778,7 +780,7 @@ impl App {
             Ev::Shell(code, h) => self.shell(code, h),
             Ev::Clipboard => {
                 if self.st.cfg.feeds.clipboard {
-                    let _ = self.to.clips.send(());
+                    let _ = self.to.clips.send(self.st.cfg.clipboard.sensitive);
                 }
             }
             Ev::Settings(what) => {
@@ -792,6 +794,9 @@ impl App {
                     self.look();
                     self.restyle();
                     self.wallpaper();
+                    if self.st.cfg.bar.bar_mode && self.st.cfg.bar.match_window {
+                        self.after(Tick::BarColor, 350);
+                    }
                 }
                 self.after(Tick::Display, 400);
             }
@@ -1184,9 +1189,18 @@ impl App {
                     self.agents(now);
                 }
             }
-            Msg::Wallpaper(small, accent, blurred) => {
+            Msg::Wallpaper(small, accent, blurred, tops) => {
                 st.wallpaper = Some(Bitmap::new(small.w, small.h, small.bgra));
                 self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
+                for (id, col) in tops {
+                    match col {
+                        Some(c) => self.wall_bar_colors.insert(id, c),
+                        None => self.wall_bar_colors.remove(&id),
+                    };
+                }
+                for s in &mut self.screens {
+                    s.set_wall_bar_color(st, self.motion, self.wall_bar_colors.get(&s.m.id).copied());
+                }
                 let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
                 let glass = !self.walls.is_empty();
                 if accent != st.accent || glass {
@@ -1232,11 +1246,7 @@ impl App {
             Theme::Light => false,
             Theme::Auto => sys.dark,
         };
-        let accent = match cfg.look.accent.as_str() {
-            "windows" => sys.accent.map(|c| smooth_core::color::readable(smooth_core::color::rgb(c))),
-            c => Color::parse(c),
-        };
-        let accent = accent.unwrap_or(self.st.accent);
+        let accent = self.st.base_accent();
         self.motion = Motion {
             style: if cfg.look.style == MotionStyle::Calm { Style::Calm } else { Style::Springy },
             speed: match cfg.look.speed {
@@ -1265,9 +1275,9 @@ impl App {
         self.dirty = topic::ALL;
     }
     pub fn wallpaper(&self) {
-        let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
+        let screens: Vec<_> = self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h, (crate::layout::TOP_STRIP * s.scale / s.m.h.max(1) as f32).clamp(0.01, 0.25))).collect();
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
-        jobs::wallpaper(&self.link, main, v);
+        jobs::wallpaper(&self.link, main, screens, self.wallpaper_glass());
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
@@ -1281,7 +1291,9 @@ impl App {
     fn build(&mut self) -> Result<()> {
         self.screens.clear();
         for m in self.monitors() {
-            self.screens.push(Overlay::new(&self.gfx, &self.st, &m)?);
+            let mut o = Overlay::new(&self.gfx, &self.st, &m)?;
+            o.set_wall_bar_color(&self.st, self.motion, self.wall_bar_colors.get(&m.id).copied());
+            self.screens.push(o);
         }
         for s in &self.screens {
             crate::drop::accept(s.input);
@@ -2332,6 +2344,13 @@ impl App {
         }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();
+        }
+        if was.clipboard.limits() != now.clipboard.limits() {
+            let before = self.st.stash.items.len();
+            let gone = self.st.stash.trim_to(now.clipboard.limits());
+            if self.st.stash.items.len() != before || !gone.is_empty() {
+                self.forget_pictures(gone);
+            }
         }
         if was.weather.town != now.weather.town {
             self.st.weather = None;

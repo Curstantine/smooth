@@ -498,7 +498,28 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("What stays here"));
             l.note(tr("There is no account and no tracking. Notes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));
             l.note(tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
-            l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
+            l.section(tr("Clipboard"));
+            let clip_sub = if cfg.clipboard.sensitive { tr("Entries marked as sensitive are saved too") } else { tr("Passwords from password managers are skipped") };
+            l.toggle(tr("Remember what I copy"), clip_sub, cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
+            if cfg.feeds.clipboard {
+                l.toggle(tr("Save sensitive entries"), tr("Include items password managers mark as private"), cfg.clipboard.sensitive, |c| c.clipboard.sensitive ^= true);
+                let items_sub = if [50, 150, 300, 500].contains(&cfg.clipboard.items) {
+                    tr("Pinned items do not count").to_string()
+                } else {
+                    format!("{} ({})", tr("Pinned items do not count"), cfg.clipboard.items)
+                };
+                l.pick(tr("Text and file entries"), &items_sub, picks!(cfg.clipboard.items, clipboard.items; "50" => 50, "150" => 150, "300" => 300, "500" => 500));
+                let pics_sub = if [20, 60, 120, 250].contains(&cfg.clipboard.pictures) {
+                    tr("Pinned pictures do not count").to_string()
+                } else {
+                    format!("{} ({})", tr("Pinned pictures do not count"), cfg.clipboard.pictures)
+                };
+                l.pick(tr("Pictures"), &pics_sub, picks!(cfg.clipboard.pictures, clipboard.pictures; "20" => 20, "60" => 60, "120" => 120, "250" => 250));
+                let text_sub = if [500, 1500, 5000, 20_000].contains(&cfg.clipboard.text_kb) { String::new() } else { format_kb(cfg.clipboard.text_kb) };
+                l.pick(tr("Text storage limit"), &text_sub, picks!(cfg.clipboard.text_kb, clipboard.text_kb; "500 KB" => 500, "1.5 MB" => 1500, "5 MB" => 5000, "20 MB" => 20_000));
+                let pic_sub = if [100, 400, 1000, 2000].contains(&cfg.clipboard.picture_mb) { String::new() } else { format_mb(cfg.clipboard.picture_mb) };
+                l.pick(tr("Picture storage limit"), &pic_sub, picks!(cfg.clipboard.picture_mb, clipboard.picture_mb; "100 MB" => 100, "400 MB" => 400, "1 GB" => 1000, "2 GB" => 2000));
+            }
             l.section(tr("What goes online"));
             l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
@@ -557,6 +578,32 @@ fn accent(l: &mut List) {
             _ => hex,
         };
         l.ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| c.look.accent = v.clone()))).role = Role::Radio(*hex == cur);
+    }
+}
+
+fn format_kb(kb: u64) -> String {
+    if kb >= 1000 {
+        let mb = kb as f64 / 1000.0;
+        if kb.is_multiple_of(1000) {
+            format!("{} MB", kb / 1000)
+        } else {
+            format!("{mb:.1} MB")
+        }
+    } else {
+        format!("{kb} KB")
+    }
+}
+
+fn format_mb(mb: u64) -> String {
+    if mb >= 1000 {
+        let gb = mb as f64 / 1000.0;
+        if mb.is_multiple_of(1000) {
+            format!("{} GB", mb / 1000)
+        } else {
+            format!("{gb:.1} GB")
+        }
+    } else {
+        format!("{mb} MB")
     }
 }
 

@@ -141,6 +141,7 @@ pub struct Config {
     pub alerts: Alerts,
     pub games: Games,
     pub feeds: Feeds,
+    pub clipboard: ClipboardCfg,
     pub ai: Ai,
 }
 
@@ -312,6 +313,21 @@ pub struct Feeds {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct ClipboardCfg {
+    /// Maximum unpinned text, file, and code entries kept.
+    pub items: usize,
+    /// Maximum unpinned pictures kept.
+    pub pictures: usize,
+    /// Maximum total size of unpinned text entries, in KB (1000 bytes).
+    pub text_kb: u64,
+    /// Maximum total size of unpinned pictures, in MB (1000000 bytes).
+    pub picture_mb: u64,
+    /// Also save items marked as sensitive by password managers.
+    pub sensitive: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Ai {
     /// Read what T3 Code knows.
     pub t3: bool,
@@ -421,6 +437,16 @@ impl Default for Feeds {
         Self { github: String::new(), calendars: vec![], clipboard: true }
     }
 }
+impl Default for ClipboardCfg {
+    fn default() -> Self {
+        Self { items: crate::stash::Stash::OTHERS, pictures: crate::stash::Stash::PICTURES, text_kb: 1_500, picture_mb: 400, sensitive: false }
+    }
+}
+impl ClipboardCfg {
+    pub fn limits(&self) -> crate::stash::Limits {
+        crate::stash::Limits { pictures: self.pictures, others: self.items, picture_bytes: self.picture_mb.saturating_mul(1_000_000), text_bytes: self.text_kb.saturating_mul(1_000) }
+    }
+}
 
 impl Default for Ai {
     fn default() -> Self {
@@ -466,6 +492,7 @@ impl Config {
             alerts: section(&t, "alerts"),
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
+            clipboard: section(&t, "clipboard"),
             ai: section(&t, "ai"),
         };
         c.repair();
@@ -494,6 +521,10 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        self.clipboard.items = self.clipboard.items.clamp(1, 10_000);
+        self.clipboard.pictures = self.clipboard.pictures.clamp(1, 5_000);
+        self.clipboard.text_kb = self.clipboard.text_kb.clamp(10, 100_000);
+        self.clipboard.picture_mb = self.clipboard.picture_mb.clamp(1, 10_000);
         if self.bar.bar_mode {
             self.bar.edge = Edge::Top;
         }
@@ -586,6 +617,17 @@ mod tests {
         let copy = p.with_extension("broken.toml");
         assert_eq!(std::fs::read_to_string(&copy).unwrap(), "[look\ntint = 0.5");
         let _ = (std::fs::remove_file(p), std::fs::remove_file(copy));
+    }
+    #[test]
+    fn clipboard_settings_default_clamp_and_round_trip() {
+        let def = Config::default();
+        assert_eq!(def.clipboard.limits(), crate::stash::Limits::default());
+        assert!(!def.clipboard.sensitive);
+        let c = Config::parse("[clipboard]\nitems = 0\npictures = 99999\ntext_kb = 1\npicture_mb = 50000\nsensitive = true\n");
+        assert_eq!((c.clipboard.items, c.clipboard.pictures, c.clipboard.text_kb, c.clipboard.picture_mb, c.clipboard.sensitive), (1, 5_000, 10, 10_000, true));
+        let custom = Config::parse("[clipboard]\nitems = 250\npictures = 80\ntext_kb = 3000\npicture_mb = 750\nsensitive = true\n");
+        assert_eq!(Config::parse(&toml::to_string_pretty(&custom).unwrap()), custom);
+        assert_eq!(custom.clipboard.limits(), crate::stash::Limits { pictures: 80, others: 250, picture_bytes: 750_000_000, text_bytes: 3_000_000 });
     }
     #[test]
     fn values_are_clamped() {

@@ -194,6 +194,20 @@ fn lasting<S: Serializer>(items: &[StashItem], s: S) -> Result<S::Ok, S::Error> 
     s.collect_seq(items.iter().filter(|i| !i.passing()))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub pictures: usize,
+    pub others: usize,
+    pub picture_bytes: u64,
+    pub text_bytes: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self { pictures: Stash::PICTURES, others: Stash::OTHERS, picture_bytes: Stash::PICTURE_BYTES, text_bytes: Stash::TEXT_BYTES }
+    }
+}
+
 impl Stash {
     /// How many are kept, not counting pinned ones: pictures, and everything else.
     pub const PICTURES: usize = 60;
@@ -204,6 +218,10 @@ impl Stash {
 
     /// The same thing copied again moves up. Returns image files that fell out.
     pub fn push(&mut self, kind: StashKind, at: i64, picture: Option<Picture>) -> Vec<String> {
+        self.push_with(kind, at, picture, Limits::default())
+    }
+    /// Same as `push`, enforcing the provided retention limits.
+    pub fn push_with(&mut self, kind: StashKind, at: i64, picture: Option<Picture>, limits: Limits) -> Vec<String> {
         let mut new = match self.items.iter().position(|x| x.kind == kind) {
             Some(i) => self.items.remove(i),
             None => {
@@ -217,11 +235,17 @@ impl Stash {
         }
         let image = new.is_image();
         self.items.insert(0, new);
-        self.trim(image)
+        self.trim(image, limits)
+    }
+    /// Trim both pictures and everything else down to `limits`. Returns image files that fell out.
+    pub fn trim_to(&mut self, limits: Limits) -> Vec<String> {
+        let mut gone = self.trim(false, limits);
+        gone.extend(self.trim(true, limits));
+        gone
     }
     /// Let go of the oldest ones of a kind while there are too many. The newest always stays.
-    fn trim(&mut self, image: bool) -> Vec<String> {
-        let (most, bytes) = if image { (Self::PICTURES, Self::PICTURE_BYTES) } else { (Self::OTHERS, Self::TEXT_BYTES) };
+    fn trim(&mut self, image: bool, limits: Limits) -> Vec<String> {
+        let (most, bytes) = if image { (limits.pictures, limits.picture_bytes) } else { (limits.others, limits.text_bytes) };
         let mut gone = vec![];
         loop {
             let of: Vec<usize> = (0..self.items.len()).filter(|&i| !self.items[i].pinned && self.items[i].is_image() == image).collect();
@@ -404,6 +428,31 @@ mod tests {
         assert!(!kept.contains("111222") && kept.contains("333444") && s.items.len() == 3, "{kept}");
         assert_eq!(serde_json::from_str::<Stash>(&kept).unwrap().next, 3, "the next one gets a number of its own");
         assert!(s.forget_codes() && !s.forget_codes() && s.items.len() == 2);
+    }
+    #[test]
+    fn custom_limits_push_and_trim_to() {
+        let mut s = Stash::default();
+        let wide = Limits { pictures: 5, others: 5, picture_bytes: 10_000, text_bytes: 1_000 };
+        for i in 0..4 {
+            assert!(s.push_with(text(&format!("t{i}")), i, None, wide).is_empty());
+        }
+        for i in 0..3 {
+            assert!(s.push_with(image(i), i, Some(SHOT), wide).is_empty());
+        }
+        let tight = Limits { pictures: 1, others: 2, picture_bytes: 10_000, text_bytes: 1_000 };
+        let gone = s.trim_to(tight);
+        assert_eq!(gone, ["0.png", "1.png"]);
+        assert_eq!(s.items.len(), 3);
+        assert!(s.items.iter().any(|i| i.kind == image(2)));
+        assert!(s.items.iter().any(|i| i.kind == text("t3")));
+        assert!(s.items.iter().any(|i| i.kind == text("t2")));
+        // Pinned items are preserved even when over the limit.
+        s.items.last_mut().unwrap().pinned = true;
+        let tiny = Limits { pictures: 1, others: 1, picture_bytes: 1, text_bytes: 1 };
+        let gone = s.trim_to(tiny);
+        assert!(gone.is_empty());
+        assert_eq!(s.items.iter().filter(|i| !i.pinned && !i.is_image()).count(), 1);
+        assert_eq!(s.items.iter().filter(|i| !i.pinned && i.is_image()).count(), 1);
     }
     #[test]
     fn reads_what_older_versions_wrote() {

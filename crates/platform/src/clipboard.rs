@@ -1,4 +1,4 @@
-//! Reading and writing the clipboard. Anything a password manager marks as secret is ignored.
+//! Reading and writing the clipboard. Anything a password manager marks as secret is ignored unless allowed.
 use crate::image::Pixels;
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -91,29 +91,36 @@ pub fn read(owner: isize) -> Option<Clip> {
 /// Several notifications may refer to the same clipboard contents. Check while
 /// open, before copying or decoding a potentially large bitmap. Zero is unknown.
 pub fn read_changed(owner: isize, last: &mut u32) -> Option<Clip> {
+    read_changed_with(owner, last, false)
+}
+
+/// Like `read_changed`, optionally allowing items marked as sensitive by password managers.
+pub fn read_changed_with(owner: isize, last: &mut u32, allow_sensitive: bool) -> Option<Clip> {
     unsafe {
         let _open = Open::new(owner)?;
         let sequence = GetClipboardSequenceNumber();
         if sequence != 0 && sequence == *last {
             return None;
         }
-        let clip = read_open()?;
+        let clip = read_open(allow_sensitive)?;
         *last = GetClipboardSequenceNumber();
         Some(clip)
     }
 }
 
-fn read_open() -> Option<Clip> {
+fn read_open(allow_sensitive: bool) -> Option<Clip> {
     unsafe {
         let has = |f: u32| IsClipboardFormatAvailable(f).is_ok();
-        for name in [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("Clipboard Viewer Ignore")] {
-            if has(RegisterClipboardFormatW(name)) {
+        if !allow_sensitive {
+            for name in [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("Clipboard Viewer Ignore")] {
+                if has(RegisterClipboardFormatW(name)) {
+                    return None;
+                }
+            }
+            let history = RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"));
+            if has(history) && bytes(history).is_some_and(|b| b.first() == Some(&0)) {
                 return None;
             }
-        }
-        let history = RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"));
-        if has(history) && bytes(history).is_some_and(|b| b.first() == Some(&0)) {
-            return None;
         }
         if has(CF_HDROP.0 as u32) {
             let d = HDROP(GetClipboardData(CF_HDROP.0 as u32).ok()?.0);
