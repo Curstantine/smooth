@@ -14,7 +14,6 @@ pub const TOP_PAD: f32 = 4.0;
 pub const TOP_GAP: f32 = 2.0;
 pub const TOP_SECTION_GAP: f32 = 8.0;
 pub const TOP_STRIP: f32 = bar::H;
-pub const DOCK_STRIP: f32 = bar::DOCK_H + DOCK_MARGIN * 2.0 - 4.0;
 /// How far panels stay from the edges of the screen at least.
 const MARGIN: f32 = 8.0;
 /// How deep the strip is that is kept free for the bar.
@@ -261,6 +260,7 @@ fn within(ctx: Ctx, r: Rect) -> Rect {
     let near = |at: f32, room: f32| at.clamp(MARGIN, (room - MARGIN).max(MARGIN));
     rect(near(r.x, ctx.w - r.w), near(r.y, ctx.h - r.h), r.w, r.h)
 }
+#[cfg(test)]
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     popover_on(st, ctx, from, size, st.cfg.bar.bar_edge())
 }
