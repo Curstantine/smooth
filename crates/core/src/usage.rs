@@ -388,11 +388,11 @@ pub fn antigravity(json: &str, seen: i64) -> Option<Plan> {
             } else {
                 short_name.clone()
             };
-            windows.push(Window { label, used, resets_at, length: long });
+            windows.push(Window { label, used, resets_at, length: long, worth: None });
         }
     }
     windows.sort_by_key(|w| (!w.label.is_empty(), w.length));
-    (!windows.is_empty()).then(|| Plan { id: "antigravity".into(), name: "Antigravity".into(), maker: "Antigravity".into(), windows, seen, spare: 0 })
+    (!windows.is_empty()).then(|| Plan { id: "antigravity".into(), name: "Antigravity".into(), maker: "Antigravity".into(), windows, balance: None, seen, spare: 0 })
 }
 
 /// One of the files in which T3 Code keeps what it knows about a provider.
@@ -789,7 +789,7 @@ mod tests {
                 {"id":"3p-5h","window":"5h","remaining_fraction":0.5,"disabled":true}]}]}}}"#;
         let p = antigravity(j, 42).unwrap();
         assert_eq!((p.id.as_str(), p.name.as_str(), p.maker.as_str(), p.seen), ("antigravity", "Antigravity", "Antigravity", 42));
-        assert_eq!(p.windows, [win(100.0, DAY + 5 * 3600, 5 * 3600), win(25.0, 2 * DAY, 7 * DAY), Window { label: "Claude & GPT week".into(), used: 0.0, resets_at: 0, length: 7 * DAY },]);
+        assert_eq!(p.windows, [win(100.0, DAY + 5 * 3600, 5 * 3600), win(25.0, 2 * DAY, 7 * DAY), Window { label: "Claude & GPT week".into(), used: 0.0, resets_at: 0, length: 7 * DAY, worth: None }]);
         assert_eq!(p.main(Number::Fullest, 0).unwrap().used, 100.0);
         let direct = r#"{"groups":[{"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-5h","window":"5h","remainingFraction":0.6,"resetAt":"1970-01-02T00:00:00Z"}]}]}"#;
         assert_eq!(antigravity(direct, 10).unwrap().windows, [win(40.0, DAY, 5 * 3600)]);

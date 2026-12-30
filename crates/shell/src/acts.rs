@@ -139,7 +139,9 @@ impl App {
             Act::Open(What::Menu(m)) => {
                 let mut point = (at.x, at.y);
                 // A menu of the bar has nothing to do with the panel that is open next to it.
-                if let Slot::Bar(i) = at.slot {
+                if matches!(at.slot, Slot::TopBar) && self.panel().is_some() {
+                    self.close(false);
+                } else if let Slot::Bar(i) = at.slot {
                     if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i)) {
                         let was = self.screen(at.monitor).and_then(|s| s.island(i));
                         // The keyboard goes back to the same window, only later.
@@ -167,7 +169,7 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (floats(&self.st, &w) || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    let from = ((floats(&self.st, &w) || self.st.cfg.bar.bar_mode) || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }

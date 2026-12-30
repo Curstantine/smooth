@@ -84,6 +84,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Tip(t) => t.clone(),
         What::Note => tr("Notifications").into(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
+        What::TopBar => tr("Bar").into(),
     }
 }
 
@@ -91,6 +92,7 @@ pub fn topics(w: &What) -> u32 {
     use smooth_core::config::Island as I;
     use topic::*;
     match w {
+        What::TopBar => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS | NET | POWER | WEATHER | PRIVACY | TRAY | STATS | LIMITS | GITHUB | SCREEN | WALL | KEYBOARD | VIEW,
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS | KEYBOARD | WEATHER,
         What::Island(I::Status) => CLOCK | SECOND | NET | SOUND | POWER | WEATHER | PRIVACY | KEYBOARD,
         What::Island(I::Tray) | What::Widget(I::Tray) => TRAY | ICONS,
@@ -202,6 +204,7 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
 /// Size in units of the interface, before scaling.
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
+        What::TopBar => (ctx.w, bar::H),
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Home => home::size(st, ctx),
         What::Player => home::player_size(st),
@@ -236,6 +239,7 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 /// Corner radius of glass of that size, matching Windows 11's rounded window corners.
 pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
     let round = match what {
+        What::TopBar => 0.0,
         What::Island(_) => (w.min(h) / 2.0).min(8.0),
         What::Tip(_) => 6.0,
         _ => 8.0,
@@ -245,6 +249,7 @@ pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
 
 pub fn draw(ui: &mut Ui, w: &What) {
     match w {
+        What::TopBar => bar::draw_top_bar(ui),
         What::Island(i) => bar::draw(ui, *i),
         What::Home => home::draw(ui),
         What::Player => home::draw_player(ui),

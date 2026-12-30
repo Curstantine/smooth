@@ -210,7 +210,7 @@ pub struct Marquee {
 }
 impl Marquee {
     /// `rtl`: the text is read from right to left, so it begins there and passes the other way.
-    pub fn new(gfx: &Rc<Gfx>, r: Rect, scale: f32, text: &str, style: TextStyle, rtl: bool) -> Result<Marquee> {
+    pub fn new(gfx: &Rc<Gfx>, r: Rect, scale: f32, text: &str, style: TextStyle, rtl: bool, shadow: bool) -> Result<Marquee> {
         let c = &gfx.compositor;
         // The edge where it begins lies before the text, so its first letter is whole at rest.
         const SOFT: f32 = 8.0;
@@ -220,6 +220,11 @@ impl Marquee {
         let line = gfx.layer()?;
         line.paint(one + w, h, scale, |p| {
             p.mirror(rtl);
+            if shadow {
+                let s = TextStyle { color: Color::BLACK.alpha(0.45), ..style };
+                p.text(text, rect(SOFT, 1.0, one, h), s);
+                p.text(text, rect(SOFT + one, 1.0, one, h), s);
+            }
             p.text(text, rect(SOFT, 0.0, one, h), style);
             p.text(text, rect(SOFT + one, 0.0, one, h), style);
         })?;

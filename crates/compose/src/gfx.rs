@@ -14,7 +14,7 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::System::WinRT::Composition::*;
 use windows::UI::Composition::*;
-use windows_numerics::{Matrix3x2, Vector2};
+use windows_numerics::{Matrix3x2, Vector2, Vector3};
 
 pub struct Gfx {
     pub compositor: Compositor,
@@ -206,5 +206,20 @@ impl Layer {
     }
     pub fn brush(&self) -> &CompositionSurfaceBrush {
         &self.brush
+    }
+    /// Attach or clear a soft dark drop shadow masked to this layer's painted alpha.
+    pub fn set_shadow(&self, shadow: Option<(f32, f32, f32)>) -> Result<()> {
+        match shadow {
+            Some((blur, dy, opacity)) => {
+                let s = self.gfx.compositor.CreateDropShadow()?;
+                s.SetMask(&self.brush)?;
+                s.SetColor(windows::UI::Color { A: 255, R: 0, G: 0, B: 0 })?;
+                s.SetOpacity(opacity)?;
+                s.SetBlurRadius(blur)?;
+                s.SetOffset(Vector3 { X: 0.0, Y: dy, Z: 0.0 })?;
+                self.visual.SetShadow(&s)
+            }
+            None => self.visual.SetShadow(None),
+        }
     }
 }

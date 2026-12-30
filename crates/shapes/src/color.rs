@@ -139,6 +139,116 @@ pub struct Contrast {
     pub link: Color,
 }
 
+/// Dominant colour of a thin horizontal BGRA pixel strip sampled from the top of a window.
+/// Clusters into 5-bit buckets so text, icons and caption buttons do not skew the header tint.
+pub fn dominant_bar_color(bgra: &[u8]) -> Option<Color> {
+    let pixels = bgra.len() / 4;
+    if pixels == 0 {
+        return None;
+    }
+    let step = (pixels / 64).max(1);
+    let mut samples: Vec<(u8, u8, u8)> = Vec::with_capacity(pixels.div_ceil(step));
+    let mut buckets: Vec<((u8, u8, u8), usize)> = Vec::new();
+    for i in (0..pixels).step_by(step) {
+        let off = i * 4;
+        let (b, g, r) = (bgra[off], bgra[off + 1], bgra[off + 2]);
+        samples.push((r, g, b));
+        let key = (r >> 3, g >> 3, b >> 3);
+        if let Some((_, count)) = buckets.iter_mut().find(|(k, _)| *k == key) {
+            *count += 1;
+        } else {
+            buckets.push((key, 1));
+        }
+    }
+    let (best_key, _) = buckets.into_iter().max_by_key(|(_, count)| *count)?;
+    let (mut sr, mut sg, mut sb, mut n) = (0u32, 0u32, 0u32, 0u32);
+    for &(r, g, b) in &samples {
+        if (r >> 3, g >> 3, b >> 3) == best_key {
+            sr += r as u32;
+            sg += g as u32;
+            sb += b as u32;
+            n += 1;
+        }
+    }
+    let (mr, mg, mb) = ((sr / n) as u8, (sg / n) as u8, (sb / n) as u8);
+    let (mut fr, mut fg, mut fb, mut fn_) = (0f32, 0f32, 0f32, 0f32);
+    for &(r, g, b) in &samples {
+        if r.abs_diff(mr) <= 10 && g.abs_diff(mg) <= 10 && b.abs_diff(mb) <= 10 {
+            fr += r as f32;
+            fg += g as f32;
+            fb += b as f32;
+            fn_ += 1.0;
+        }
+    }
+    (fn_ > 0.0).then_some(Color { r: fr / (fn_ * 255.0), g: fg / (fn_ * 255.0), b: fb / (fn_ * 255.0), a: 1.0 })
+}
+
+/// Whether two colours are close enough to ignore minor sampling jitter.
+pub fn color_close(a: Color, b: Color) -> bool {
+    (a.r - b.r).abs().max((a.g - b.g).abs()).max((a.b - b.b).abs()) <= 0.015
+}
+
+/// Whether dark foreground text has higher contrast than light text against `bg`.
+pub fn prefer_dark_text(bg: Color) -> bool {
+    bg.contrast(Color::BLACK) > bg.contrast(Color::WHITE)
+}
+
+/// Average colour of the top `frac` (0–1) of a top-down 32-bit BGRA image.
+pub fn top_strip_color(bgra: &[u8], w: u32, h: u32, frac: f32) -> Option<Color> {
+    let row_bytes = (w as usize).checked_mul(4)?;
+    if w == 0 || h == 0 || bgra.len() < row_bytes.checked_mul(h as usize)? {
+        return None;
+    }
+    let rows = ((h as f32 * frac.clamp(0.0, 1.0)).ceil() as usize).clamp(1, h as usize);
+    let (mut sr, mut sg, mut sb, mut n) = (0u64, 0u64, 0u64, 0u64);
+    for p in bgra[..rows * row_bytes].as_chunks::<4>().0 {
+        sb += p[0] as u64;
+        sg += p[1] as u64;
+        sr += p[2] as u64;
+        n += 1;
+    }
+    (n > 0).then_some(Color { r: sr as f32 / (n as f32 * 255.0), g: sg as f32 / (n as f32 * 255.0), b: sb as f32 / (n as f32 * 255.0), a: 1.0 })
+}
+
+/// Pull `fg` towards `towards` just enough to meet `min_ratio` contrast against `bg`.
+pub fn ensure_contrast(fg: Color, bg: Color, towards: Color, min_ratio: f32) -> Color {
+    if fg.contrast(bg) >= min_ratio {
+        return fg;
+    }
+    if towards.contrast(bg) < min_ratio {
+        return towards;
+    }
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..10 {
+        let mid = (lo + hi) * 0.5;
+        if fg.mix(towards, mid).contrast(bg) >= min_ratio {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    fg.mix(towards, hi)
+}
+
+fn ensure_alpha_contrast(fg_rgb: Color, base_alpha: f32, max_alpha: f32, bg: Color, min_ratio: f32) -> Color {
+    if bg.mix(fg_rgb, base_alpha).contrast(bg) >= min_ratio {
+        return fg_rgb.alpha(base_alpha);
+    }
+    if bg.mix(fg_rgb, max_alpha).contrast(bg) < min_ratio {
+        return fg_rgb.alpha(max_alpha);
+    }
+    let (mut lo, mut hi) = (base_alpha, max_alpha);
+    for _ in 0..10 {
+        let mid = (lo + hi) * 0.5;
+        if bg.mix(fg_rgb, mid).contrast(bg) >= min_ratio {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    fg_rgb.alpha(hi)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub dark: bool,
@@ -158,6 +268,8 @@ pub struct Palette {
     pub on_accent: Color,
     /// Glass tint, top and bottom.
     pub tint: (Color, Color),
+    /// Progressive top-bar tint stops (offset, colour), fading out at the bottom.
+    pub bar: [(f32, Color); 5],
     /// The opaque fallback when Windows' transparency effects are off.
     pub solid: Color,
     /// The border of the glass, top and bottom.
@@ -173,10 +285,19 @@ impl Palette {
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
         let (h, _, _) = accent.hsl();
         let strength = strength.clamp(0.3, 0.95);
+        let t = ((strength - 0.30) / 0.65).clamp(0.0, 1.0);
         let on_accent = if accent.contrast(rgb(0x101014)) >= accent.contrast(Color::WHITE) { rgb(0x101014) } else { Color::WHITE };
         if dark {
             let base = Color::from_hsl(h, 0.16, 0.075);
             let deep = Color::from_hsl(h, 0.20, 0.055);
+            let peak = 0.18 + 0.28 * t;
+            let bar = [
+                (0.00, Color::BLACK.alpha(peak)),
+                (0.28, Color::BLACK.alpha(peak * 0.73)),
+                (0.56, Color::BLACK.alpha(peak * 0.38)),
+                (0.82, Color::BLACK.alpha(peak * 0.11)),
+                (1.00, Color::BLACK.alpha(0.0)),
+            ];
             Self {
                 dark,
                 text: rgb(0xf6f6f8),
@@ -191,6 +312,7 @@ impl Palette {
                 accent,
                 on_accent,
                 tint: (base.alpha(strength), deep.alpha((strength + 0.08).min(0.97))),
+                bar,
                 solid: Color::from_hsl(h, 0.10, 0.09),
                 rim: (Color::WHITE.alpha(0.16), Color::WHITE.alpha(0.048)),
                 edge: None,
@@ -202,6 +324,14 @@ impl Palette {
             // White glass needs more body than black, or a dark wallpaper makes it look dirty.
             let strength = 1.0 - (1.0 - strength) * 0.62;
             let base = Color::from_hsl(h, 0.30, 0.97);
+            let peak = 0.22 + 0.30 * t;
+            let bar = [
+                (0.00, Color::WHITE.alpha(peak)),
+                (0.28, Color::WHITE.alpha(peak * 0.73)),
+                (0.56, Color::WHITE.alpha(peak * 0.38)),
+                (0.82, Color::WHITE.alpha(peak * 0.11)),
+                (1.00, Color::WHITE.alpha(0.0)),
+            ];
             let mut accent = accent;
             while accent.contrast(Color::WHITE) < 4.5 {
                 accent = accent.mix(Color::BLACK, 0.06);
@@ -220,6 +350,7 @@ impl Palette {
                 accent,
                 on_accent: Color::WHITE,
                 tint: (base.alpha(strength), base.mix(Color::from_hsl(h, 0.35, 0.9), 0.6).alpha((strength + 0.06).min(0.97))),
+                bar,
                 solid: Color::from_hsl(h, 0.16, 0.95),
                 rim: (Color::WHITE.alpha(0.7), Color::WHITE.alpha(0.21)),
                 edge: None,
@@ -228,6 +359,26 @@ impl Palette {
                 bad: rgb(0xdc2626),
             }
         }
+    }
+
+    /// Build a macOS-style monochrome, high-opacity top-bar palette for `bg`,
+    /// reserving colour for semantic status and privacy indicators.
+    pub fn for_bg(bg: Color, accent: Color, strength: f32) -> Self {
+        let dark = !prefer_dark_text(bg);
+        let mut p = Self::new(dark, accent, strength);
+        let target = if dark { Color::WHITE } else { Color::BLACK };
+        let base_text = if dark { Color::WHITE } else { rgb(0x16161a) };
+        p.text = ensure_contrast(base_text, bg, target, 4.5);
+        p.dim = ensure_alpha_contrast(target, if dark { 0.82 } else { 0.80 }, 0.94, bg, 4.5);
+        p.faint = ensure_alpha_contrast(target, 0.58, 0.78, bg, 3.0);
+        p.track = if dark { Color::WHITE.alpha(0.22) } else { Color::BLACK.alpha(0.16) };
+        p.glow = if dark { Color::WHITE.alpha(0.12) } else { Color::BLACK.alpha(0.08) };
+        p.accent = p.text;
+        p.on_accent = if dark { rgb(0x101014) } else { Color::WHITE };
+        p.good = ensure_contrast(p.good, bg, target, 3.5);
+        p.warn = ensure_contrast(p.warn, bg, target, 3.5);
+        p.bad = ensure_contrast(p.bad, bg, target, 3.5);
+        p
     }
     /// Only the colours of the theme, and nothing that lets the desktop shine through.
     pub fn contrast(c: Contrast) -> Self {
@@ -248,6 +399,7 @@ impl Palette {
             accent,
             on_accent,
             tint: (c.window, c.window),
+            bar: [(0.0, c.window), (0.28, c.window), (0.56, c.window), (0.82, c.window), (1.0, c.window)],
             solid: c.window,
             rim: (c.text, c.text),
             edge: Some(c.text),
