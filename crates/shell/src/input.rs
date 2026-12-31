@@ -1120,17 +1120,21 @@ impl App {
                 return;
             }
         }
-        let act = place.filter(|_| matches!(slot, Slot::Bar(_))).and_then(|p| self.screens[n].spot(slot, p)).map(|(s, _)| &s.act);
+        let act = place.filter(|_| matches!(slot, Slot::Bar(_) | Slot::TopBar)).and_then(|p| self.screens[n].spot(slot, p)).map(|(s, _)| &s.act);
         match act {
             // The program may turn something itself while the pointer is on its icon.
             Some(Act::Tray(_)) => return,
-            Some(act) if act.app().is_some() && self.st.cfg.bar.wheel != Wheel::Nothing => {
+            Some(act) if matches!(slot, Slot::Bar(_)) && act.app().is_some() && self.st.cfg.bar.wheel != Wheel::Nothing => {
                 let (id, monitor) = (act.app().cloned().unwrap_or_default(), self.screens[n].m.id);
                 return self.wheel_over(id, monitor, turn.delta);
             }
             _ => {}
         }
-        let island = self.screens[n].surface(slot).and_then(|s| if let What::Island(i) = s.what { Some(i) } else { None });
+        let island = self.screens[n].surface(slot).and_then(|s| match s.what {
+            What::Island(i) => Some(i),
+            What::TopBar => s.local(x, y).and_then(|(lx, ly)| s.page.out.sections.iter().find(|(_, r)| r.contains(lx, ly)).map(|(i, _)| *i)),
+            _ => None,
+        });
         let keyboard = place.and_then(|p| self.screens[n].spot(slot, p)).is_some_and(|(s, _)| matches!(s.act, Act::Open(What::Menu(Menu::Keyboard))));
         if island == Some(Island::Desktops) || island.is_some() && !keyboard && self.st.cfg.bar.scrolling == Scrolling::Desktops {
             // Down is on to the next one, as in a list.
