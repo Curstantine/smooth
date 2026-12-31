@@ -202,6 +202,7 @@ pub fn draw_top_bar(ui: &mut Ui) {
     let sh = ui.p.shared();
     let sections = crate::layout::top_bar_sections(st, sh, ctx);
     for (i, r) in sections {
+        ui.out.sections.push((i, r));
         let spot_r = if i == Island::ShowDesktop { rect(r.x + 2.0, 4.0, r.w - 4.0, r.h - 8.0) } else { rect(r.x, 4.0, r.w, r.h - 8.0) };
         add_whole_spot(ui, i, spot_r, (spot_r.h / 2.0).min(8.0));
         island(&mut Flow { ui: Some(ui), sh, c, x: r.x, h: r.h, down: false, top_bar: true }, st, ctx, i);

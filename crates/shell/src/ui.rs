@@ -255,6 +255,8 @@ pub struct Out {
     pub centre: Option<Rect>,
     /// Text fields: where the text starts, how wide it is, its size.
     pub edits: Vec<(Field, Rect, f32)>,
+    /// The sections of the top bar, so the wheel knows which island is under the pointer.
+    pub sections: Vec<(smooth_core::config::Island, Rect)>,
 }
 impl Out {
     /// The same on a page of width `w` that is laid out from right to left.
@@ -264,6 +266,7 @@ impl Out {
         self.sprites.iter_mut().for_each(|s| flip(&mut s.r));
         self.thumbs.iter_mut().for_each(|t| flip(&mut t.1));
         self.edits.iter_mut().for_each(|e| flip(&mut e.1));
+        self.sections.iter_mut().for_each(|s| flip(&mut s.1));
         self.pin_cells.iter_mut().chain(&mut self.leaves).chain(&mut self.caret).chain(&mut self.centre).for_each(flip);
         self.body.iter_mut().chain(&mut self.day).chain(&mut self.ring).for_each(|b| flip(&mut b.0));
         self.wave.iter_mut().for_each(|w| flip(&mut w.0));
