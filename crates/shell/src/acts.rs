@@ -672,6 +672,7 @@ impl App {
                 self.dirty |= topic::VIEW | topic::SCREEN;
             }
             Act::KdeConnect(a) => {
+                use crate::ui::g;
                 use smooth_core::kdeconnect::{is_url, path_to_file_url};
                 use smooth_platform::kdeconnect::{self, Cmd};
                 match a {
@@ -686,19 +687,19 @@ impl App {
                     KdeAction::Ring(id) => {
                         if let Some(w) = &self.to.kdeconnect {
                             w.send(Cmd::Ring(id));
-                            self.say("KDE Connect", tr("Ringing device"));
+                            self.hint(g::BELL, tr("Ringing device"), "");
                         }
                     }
                     KdeAction::Ping(id) => {
                         if let Some(w) = &self.to.kdeconnect {
                             w.send(Cmd::Ping(id));
-                            self.say("KDE Connect", tr("Ping sent"));
+                            self.hint(g::BOLT, tr("Ping sent"), "");
                         }
                     }
                     KdeAction::SendClipboard(id) => {
                         if let Some(w) = &self.to.kdeconnect {
                             w.send(Cmd::SendClipboard(id));
-                            self.say("KDE Connect", tr("Clipboard sent"));
+                            self.hint(g::COPY, tr("Clipboard sent"), "");
                         }
                     }
                     KdeAction::ShareUrl(id) => {
@@ -707,10 +708,10 @@ impl App {
                         if is_url(trimmed) {
                             if let Some(w) = &self.to.kdeconnect {
                                 w.send(Cmd::ShareUrl(id, trimmed.to_string()));
-                                self.say("KDE Connect", tr("Link sent"));
+                                self.hint(g::LINK, tr("Link sent"), "");
                             }
                         } else {
-                            self.say("KDE Connect", tr("Copy a link first"));
+                            self.hint(g::PHONE, tr("Copy a link first"), "");
                         }
                     }
                     KdeAction::ShareFile(id) => {
