@@ -218,7 +218,7 @@ fn fetch_snapshot(conn: &mut Conn) -> Result<Snapshot, String> {
         let kind = get_prop(conn, &path, DEVICE_IFACE, "type").ok().and_then(|v| v.as_str().map(DeviceType::parse)).unwrap_or_default();
         let reachable = get_prop(conn, &path, DEVICE_IFACE, "isReachable").ok().and_then(|v| v.as_bool()).unwrap_or(false);
         let paired = get_prop(conn, &path, DEVICE_IFACE, "isPaired").ok().and_then(|v| v.as_bool()).unwrap_or(true);
-        let plugins = get_prop(conn, &path, DEVICE_IFACE, "loadedPlugins").ok().and_then(|v| v.as_strings()).unwrap_or_default();
+        let plugins = conn.call(SERVICE, &path, DEVICE_IFACE, "loadedPlugins", vec![]).ok().and_then(|r| r.body.first().and_then(Value::as_strings)).unwrap_or_default();
 
         let mut dev = Device { id: id.clone(), name, kind, paired, reachable, plugins, ..Default::default() };
         if dev.reachable {
