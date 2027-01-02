@@ -316,6 +316,7 @@ pub fn top_bar<K: Copy>(left: &[Item<K>], center: &[Item<K>], right: &[Item<K>],
 }
 
 /// Where a dragged island belongs in a top bar, held with its middle at `x`.
+#[allow(clippy::too_many_arguments)]
 pub fn top_bar_drop_at<K: Copy>(parts: [&[Item<K>]; 3], held: Item<K>, x: f32, now: (usize, usize), width: f32, pad: f32, gap: f32, section_gap: f32) -> (usize, usize) {
     let away = |(z, n): (usize, usize)| {
         let mut all = parts.map(<[_]>::to_vec);
