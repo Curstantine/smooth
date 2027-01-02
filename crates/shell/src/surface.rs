@@ -1358,7 +1358,7 @@ mod tests {
         use windows::Win32::UI::WindowsAndMessaging::*;
         let easel = Easel::new();
         let (st, lens, k) = (state(), Lens::new(&easel.gfx).unwrap(), 1.5);
-        let cx = Cx { gfx: &easel.gfx, st: &st, motion: Motion::default(), ctx: screen(1080.0), scale: k, lens: &lens };
+        let cx = Cx { gfx: &easel.gfx, st: &st, pal: st.pal, motion: Motion::default(), ctx: screen(1080.0), scale: k, lens: &lens };
         let style = GlassStyle::new(&easel.gfx, smooth_compose::Backdrop::Solid, k, (1.0, 1.0), (0.0, 1.0)).unwrap();
         let s = Surface::new(&cx, &style, (2880.0, 1620.0), &What::Island(smooth_core::config::Island::Apps), rect(100.0, 1000.0, 60.0, 48.0), (0.5, 0.5)).unwrap();
         let island = play::Carrier::new(&easel.gfx, &s.glass).unwrap();
@@ -1404,7 +1404,7 @@ mod tests {
         let easel = crate::ui::tests::Easel::new();
         let (st, lens) = (crate::ui::tests::state(), Lens::new(&easel.gfx).unwrap());
         let motion = Motion { style: Default::default(), speed: Default::default(), reduced: true };
-        let cx = Cx { gfx: &easel.gfx, st: &st, motion, ctx: crate::ui::tests::screen(1080.0), scale: 1.0, lens: &lens };
+        let cx = Cx { gfx: &easel.gfx, st: &st, pal: st.pal, motion, ctx: crate::ui::tests::screen(1080.0), scale: 1.0, lens: &lens };
         let glass = Glass::new(&easel.gfx, (1920.0, 1080.0)).unwrap();
         let mut page = Page::new(&cx, &glass).unwrap();
         let mut middle = |draw| {
