@@ -171,7 +171,7 @@ fn add_whole_spot(ui: &mut Ui, i: Island, r: Rect, glow: f32) {
         };
         s.tip = match i {
             // A number alone says neither which limit it is nor whether that much is used or left.
-            Island::Ai => Some(s.detail.clone()).filter(|d| !d.is_empty()),
+            Island::Ai | Island::KdeConnect => Some(s.detail.clone()).filter(|d| !d.is_empty()),
             Island::ShowDesktop => Some(s.label.clone()),
             // What was left out, and which number it is.
             i if i.meter() && (upright || st.cfg.bar.meters != Meters::Full) => Some(format!("{} · {}", s.label, s.detail)),
@@ -274,6 +274,24 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
             all.join(comma())
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::KdeConnect => {
+            use smooth_core::kdeconnect::DaemonState;
+            match st.kdeconnect.state {
+                DaemonState::NoDaemon => tr("KDE Connect is not running").into(),
+                _ => match st.kdeconnect.primary(&st.cfg.kdeconnect.device) {
+                    Some(d) if d.reachable => {
+                        let name = d.display_name();
+                        match d.battery_reading() {
+                            Some(b) if b.charging => format!("{name}{}{}{}{}", comma(), smooth_core::i18n::percent(b.charge), comma(), tr("Charging")),
+                            Some(b) => format!("{name}{}{}", comma(), smooth_core::i18n::percent(b.charge)),
+                            None => format!("{name}{}{}", comma(), tr("Connected")),
+                        }
+                    }
+                    Some(d) => format!("{}{}{}", d.display_name(), comma(), tr("Not connected")),
+                    None => tr("Not connected").into(),
+                },
+            }
+        }
         Island::Pill if st.pill(monitor) == Pill::Idle => match &st.weather {
             Some(w) if st.cfg.pill.at_rest == AtRest::Weather => degrees(st, w.temp) + comma() + super::widgets::sky_name(w.sky),
             _ => resting(st),
@@ -306,6 +324,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
+        Island::KdeConnect => w("KDE Connect"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
@@ -491,6 +510,25 @@ pub fn device_glyph(k: DeviceKind) -> char {
         DeviceKind::Mouse => g::MOUSE,
         DeviceKind::Gamepad => g::GAMEPAD,
         DeviceKind::Phone => g::PHONE,
+    }
+}
+pub fn kde_glyph(k: smooth_core::kdeconnect::DeviceType) -> char {
+    use smooth_core::kdeconnect::DeviceType;
+    match k {
+        DeviceType::Tablet | DeviceType::Desktop | DeviceType::Laptop => g::SCREEN,
+        DeviceType::Tv => g::CAST,
+        _ => g::PHONE,
+    }
+}
+pub fn kde_battery_color(b: smooth_core::kdeconnect::Battery, c: &Palette, rest: Color) -> Color {
+    if b.charging {
+        c.good
+    } else if b.charge <= 10 {
+        c.bad
+    } else if b.charge <= Status::LOW {
+        c.warn
+    } else {
+        rest
     }
 }
 /// The battery of a device is nobody's business until it runs out.
@@ -968,6 +1006,39 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             for (i, level) in week.into_iter().enumerate() {
                 f.add(10.0, |ui, r| ui.p.fill(r.center(10.0, 10.0), 3.0, level_color(&c, level)));
                 f.gap(if i < 6 { 3.0 } else { 0.0 });
+            }
+        }
+        Island::KdeConnect => {
+            let dev = st.kdeconnect.primary(&st.cfg.kdeconnect.device).filter(|d| d.reachable);
+            match dev {
+                Some(d) => {
+                    let glyph = kde_glyph(d.kind);
+                    if let Some(b) = d.battery_reading() {
+                        let ring_col = kde_battery_color(b, &c, c.text);
+                        let icon_col = if b.charging { c.good } else { c.dim };
+                        let text_col = if b.charge <= 10 && !b.charging { c.bad } else { c.text };
+                        let v = b.charge as f32 / 100.0;
+                        f.add(24.0, |ui, r| {
+                            ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, ring_col, c.track);
+                            ui.p.icon(glyph, r, 10.0, icon_col);
+                        });
+                        f.step(8.0);
+                        f.sized(&smooth_core::i18n::percent(b.charge), &percent(1.0), if f.down { 12.5 } else { 13.0 }, 600, text_col);
+                    } else {
+                        f.add(24.0, |ui, r| {
+                            ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, 1.0, c.good.alpha(0.65), c.track);
+                            ui.p.icon(glyph, r, 10.0, c.text);
+                        });
+                    }
+                }
+                None => {
+                    f.add(24.0, |ui, r| {
+                        ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, 0.0, c.track, c.track);
+                        ui.p.icon(g::PHONE, r, 10.0, c.dim);
+                    });
+                    f.step(8.0);
+                    f.text("—", if f.down { 12.5 } else { 13.0 }, 600, c.dim);
+                }
             }
         }
         // Only the app used most, and the hours above the minutes.

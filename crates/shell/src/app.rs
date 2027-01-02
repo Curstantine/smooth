@@ -277,6 +277,7 @@ pub struct Services {
     pub badges: Option<Sender<notify::Cmd>>,
     pub keyboard: Option<Sender<keyboard::Ask>>,
     pub desks: Option<os::desks::Watch>,
+    pub kdeconnect: Option<os::kdeconnect::Watch>,
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
     pub stats: Sender<Option<stats::Ask>>,
@@ -310,7 +311,7 @@ pub struct App {
     pub run: Run,
     pub link: Link,
     rx: Receiver<Msg>,
-    host: isize,
+    pub(crate) host: isize,
     pub to: Services,
     pub screens: Vec<Overlay>,
     pub shown: Shown,
@@ -533,6 +534,7 @@ impl App {
             badges: st.cfg.bar.badges.then(|| badges::start(link.post(Msg::Numbers))),
             keyboard: None,
             desks: None,
+            kdeconnect: None,
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
             stats: jobs::stats(&link),
@@ -933,6 +935,13 @@ impl App {
             self.to.desks = None;
         } else if self.to.desks.is_none() {
             self.to.desks = os::desks::watch(self.link.post(Msg::Desks));
+        }
+        if self.st.cfg.bar.zone(Island::KdeConnect).is_none() {
+            if self.to.kdeconnect.take().is_some() {
+                self.st.kdeconnect = Default::default();
+            }
+        } else if self.to.kdeconnect.is_none() {
+            self.to.kdeconnect = Some(os::kdeconnect::watch(self.link.post(Msg::KdeConnect)));
         }
         // The second hand: a running timer, or a song that is being looked at.
         let card = self.music_card();
@@ -2101,6 +2110,12 @@ impl App {
                     self.dirty |= topic::GITHUB;
                 }
             }
+            Msg::KdeConnect(snap) => {
+                if st.kdeconnect != snap {
+                    st.kdeconnect = snap;
+                    self.dirty |= topic::KDE_CONNECT;
+                }
+            }
             Msg::Limits(accounts, found) => {
                 if st.found.codex_since != found.codex_since {
                     // A new account's lower usage is not a reset of the previous plan.
@@ -3223,6 +3238,11 @@ impl App {
             What::Weather => self.st.forecast = 0,
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
+            What::Widget(Island::KdeConnect) => {
+                if let Some(w) = &self.to.kdeconnect {
+                    w.send(os::kdeconnect::Cmd::Refresh);
+                }
+            }
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();

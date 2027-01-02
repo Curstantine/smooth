@@ -314,6 +314,14 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             };
             std::iter::once(line("", tr("Automatic"))).chain(st.cards().iter().map(|c| line(c, c))).collect()
         }
+        Menu::KdeDevice => {
+            let now = &st.cfg.kdeconnect.device;
+            let line = |id: &str, label: &str| {
+                let to = id.to_string();
+                i(if now == id { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(move |c| c.kdeconnect.device = to.clone())))
+            };
+            std::iter::once(line("", tr("Automatic"))).chain(st.kdeconnect.devices.iter().map(|d| line(&d.id, d.display_name()))).collect()
+        }
         Menu::Limits => {
             let now = st.cfg.ai.detail;
             let line = |(which, label): (Detail, &str)| i(if now == which { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(move |c| c.ai.detail = which)));

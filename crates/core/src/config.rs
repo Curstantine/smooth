@@ -222,6 +222,7 @@ pub enum Island {
     Network,
     Ai,
     Github,
+    KdeConnect,
     ScreenTime,
     Wallpaper,
     Tray,
@@ -241,6 +242,7 @@ impl Island {
         Island::Network,
         Island::Ai,
         Island::Github,
+        Island::KdeConnect,
         Island::ScreenTime,
         Island::Wallpaper,
         Island::Tray,
@@ -333,7 +335,15 @@ pub struct Config {
     pub feeds: Feeds,
     pub clipboard: ClipboardCfg,
     pub ai: Ai,
+    pub kdeconnect: KdeConnectCfg,
     pub tools: Tools,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KdeConnectCfg {
+    /// Preferred device ID. Empty means automatic (first reachable phone with a battery).
+    pub device: String,
 }
 
 /// Something of Windows another program can stand in for.
@@ -1448,6 +1458,7 @@ impl Config {
             feeds: section(&t, "feeds"),
             clipboard: section(&t, "clipboard"),
             ai: section(&t, "ai"),
+            kdeconnect: section(&t, "kdeconnect"),
             tools: section(&t, "tools"),
         };
         // Up to 0.6 there was one row, and at its end the button for the desktop went to the corner by itself.
@@ -1907,6 +1918,17 @@ mod tests {
         }
         custom.put(Disk, Some(Zone::Left));
         assert_eq!(custom.layout(), None);
+    }
+    #[test]
+    fn kde_connect_island_and_preference_round_trip() {
+        let mut c = Config::default();
+        assert_eq!(c.bar.zone(Island::KdeConnect), None);
+        assert!(!Island::KdeConnect.fixed() && !Island::KdeConnect.meter());
+        c.bar.put(Island::KdeConnect, Some(Zone::Right));
+        c.kdeconnect.device = "pixel9".into();
+        let back = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!(back.bar.zone(Island::KdeConnect), Some(Zone::Right));
+        assert_eq!(back.kdeconnect.device, "pixel9");
     }
     #[test]
     fn a_bar_on_some_screens() {

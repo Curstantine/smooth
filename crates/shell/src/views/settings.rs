@@ -325,6 +325,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Network => tr("Network"),
         Island::Ai => tr("AI limits"),
         Island::Github => "GitHub",
+        Island::KdeConnect => "KDE Connect",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
@@ -393,6 +394,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "bar.bits",
             "bar.gpu",
             "bar.card",
+            "kdeconnect.device",
             "bar.desktops",
             "bar.tray_arrow",
             "status.seconds",
@@ -838,6 +840,16 @@ fn islands(l: &mut List) {
         }
         if i == Island::Desktops && now.is_some() {
             l.pick(tr("On the desktops island"), "", picks!(cfg.bar.desktops, bar.desktops; tr("Dots") => Desks::Dots, tr("Numbers") => Desks::Numbers));
+        }
+        if i == Island::KdeConnect && now.is_some() {
+            let id = &cfg.kdeconnect.device;
+            let name = match st.kdeconnect.devices.iter().find(|d| d.id == *id) {
+                _ if id.is_empty() => tr("Automatic"),
+                Some(d) => d.display_name(),
+                None => tr("Not connected"),
+            };
+            let w = l.ui.p.measure(name, 13.0, 600);
+            l.select(tr("Device"), "", name, w, Menu::KdeDevice);
         }
     }
     // On an upright bar there is only room for the compact form.

@@ -24,6 +24,7 @@ pub mod i18n;
 pub mod icons;
 pub mod ics;
 pub mod jumps;
+pub mod kdeconnect;
 pub mod keyboard;
 pub mod layout;
 pub mod looks;

@@ -9,7 +9,7 @@ use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{rgb, Color, Contrast};
-use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Several, Showing, StartButton, StartSize};
+use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Several, Showing, StartButton, StartSize, Zone};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
@@ -482,6 +482,43 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-keyboard" => What::Menu(Menu::Keyboard),
         "menu-drive" => What::Menu(Menu::Drive),
         "menu-adapter" => What::Menu(Menu::Adapter),
+        "kdeconnect" | "kdeconnect-bar" => {
+            use smooth_core::kdeconnect::*;
+            st.cfg.bar.put(Island::KdeConnect, Some(Zone::Middle));
+            st.kdeconnect = Snapshot {
+                state: DaemonState::Ready,
+                devices: vec![
+                    Device {
+                        id: "pixel9".into(),
+                        name: "Pixel 9".into(),
+                        kind: DeviceType::Phone,
+                        paired: true,
+                        reachable: true,
+                        plugins: vec![
+                            PLUGIN_BATTERY.into(),
+                            PLUGIN_CONNECTIVITY.into(),
+                            PLUGIN_FIND.into(),
+                            PLUGIN_PING.into(),
+                            PLUGIN_CLIPBOARD.into(),
+                            PLUGIN_SHARE.into(),
+                            PLUGIN_SFTP.into(),
+                            PLUGIN_NOTIFICATIONS.into(),
+                        ],
+                        battery: Some(Battery { charge: 84, charging: true, has_battery: true }),
+                        connectivity: Some(Connectivity { network_type: "5G".into(), strength: 3 }),
+                        notifications: vec![
+                            PhoneNote { id: "n1".into(), app: "Messages".into(), title: "Alex".into(), text: "See you at 6 pm!".into(), silent: false },
+                            PhoneNote { id: "n2".into(), app: "Calendar".into(), title: "Standup".into(), text: "In 10 minutes".into(), silent: false },
+                        ],
+                    },
+                    Device { id: "tab".into(), name: "Galaxy Tab".into(), kind: DeviceType::Tablet, paired: true, reachable: false, ..Default::default() },
+                ],
+            };
+            if name == "kdeconnect-bar" {
+                return Some(vec![]);
+            }
+            What::Widget(Island::KdeConnect)
+        }
         "menu-card" => What::Menu(Menu::Card),
         "menu-bin" => What::Menu(Menu::RecycleBin),
         "menu-rest" => What::Menu(Menu::AtRest),

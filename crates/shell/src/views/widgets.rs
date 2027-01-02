@@ -44,6 +44,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max)),
             Island::Github => (400.0, 260.0),
+            Island::KdeConnect => (396.0, kde_height(st).min(max)),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Tray => super::quick::tray_size(st, ctx),
@@ -160,6 +161,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
+        Island::KdeConnect => kdeconnect(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
@@ -578,6 +580,216 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     }
 }
 
+fn kde_content_height(st: &State) -> f32 {
+    use smooth_core::kdeconnect::DaemonState;
+    if st.kdeconnect.state == DaemonState::NoDaemon {
+        return 216.0;
+    }
+    let Some(d) = st.kdeconnect.primary(&st.cfg.kdeconnect.device) else {
+        return 216.0;
+    };
+    let mut h = 58.0; // device header row
+    if d.battery_reading().is_some() {
+        h += 42.0;
+    }
+    if d.connectivity.is_some() {
+        h += 28.0;
+    }
+    h += 12.0; // card bottom pad + gap
+    if d.reachable {
+        let actions = kde_actions(d).len();
+        if actions > 0 {
+            h += actions.div_ceil(2) as f32 * 38.0 + 6.0;
+        }
+        if !d.notifications.is_empty() {
+            h += 28.0 + d.notifications.len() as f32 * 56.0 + 4.0;
+        }
+    }
+    let others = st.kdeconnect.devices.iter().filter(|o| o.id != d.id).count();
+    if others > 0 {
+        h += 26.0 + others as f32 * 44.0;
+    }
+    h
+}
+
+fn kde_height(st: &State) -> f32 {
+    PAD * 2.0 + 30.0 + kde_content_height(st)
+}
+
+fn kde_actions(d: &smooth_core::kdeconnect::Device) -> Vec<(char, &'static str, KdeAction)> {
+    use smooth_core::kdeconnect::*;
+    let id = &d.id;
+    let mut v = Vec::new();
+    if d.has_plugin(PLUGIN_FIND) {
+        v.push((g::BELL, tr("Ring"), KdeAction::Ring(id.clone())));
+    }
+    if d.has_plugin(PLUGIN_PING) {
+        v.push((g::BOLT, tr("Ping"), KdeAction::Ping(id.clone())));
+    }
+    if d.has_plugin(PLUGIN_CLIPBOARD) {
+        v.push((g::COPY, tr("Send clipboard"), KdeAction::SendClipboard(id.clone())));
+    }
+    if d.has_plugin(PLUGIN_SHARE) {
+        v.push((g::FILE, tr("Share file"), KdeAction::ShareFile(id.clone())));
+        v.push((g::LINK, tr("Share link"), KdeAction::ShareUrl(id.clone())));
+    }
+    if d.has_plugin(PLUGIN_SFTP) {
+        v.push((g::FOLDER, tr("Browse files"), KdeAction::Browse(id.clone())));
+    }
+    v
+}
+
+fn kdeconnect(ui: &mut Ui, mut a: Rect) {
+    let st = ui.st;
+    ui.icon_button(rect(a.right() - 26.0, a.y - 3.0, 30.0, 30.0), g::WINDOW, tr("Open KDE Connect"), Act::KdeConnect(KdeAction::OpenApp));
+    ui.icon_button(rect(a.right() - 60.0, a.y - 3.0, 30.0, 30.0), g::REFRESH, tr("Refresh"), Act::KdeConnect(KdeAction::Refresh));
+    let mut t = rect(a.x, a.y, a.w - 68.0, a.h);
+    title(ui, &mut t, "KDE Connect", "");
+    a = rect(a.x, t.y, a.w, t.h);
+    ui.out.body = Some((a, kde_content_height(st)));
+}
+
+fn signal_bars(ui: &Ui, r: Rect, strength: i32, active: smooth_core::color::Color, dim: smooth_core::color::Color) {
+    let bars = 4;
+    let bw = 3.5;
+    let gap = 2.0;
+    let start_x = r.right() - (bars as f32 * bw + (bars - 1) as f32 * gap);
+    for i in 0..bars {
+        let h = 5.0 + i as f32 * 3.0;
+        let col = if i < strength { active } else { dim };
+        ui.p.fill(rect(start_x + i as f32 * (bw + gap), r.bottom() - 2.0 - h, bw, h), 1.5, col);
+    }
+}
+
+fn kde_body(ui: &mut Ui) {
+    use smooth_core::kdeconnect::DaemonState;
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area();
+    if st.kdeconnect.state == DaemonState::NoDaemon {
+        ui.empty(rect(a.x, a.y, a.w, 168.0), g::PHONE, tr("KDE Connect is not running"), tr("Start KDE Connect to see your phone here"));
+        ui.button(rect(a.x, a.y + 172.0, a.w, 36.0), Some(g::WINDOW), tr("Open KDE Connect"), Kind::Normal, Act::KdeConnect(KdeAction::OpenApp));
+        return;
+    }
+    let Some(d) = st.kdeconnect.primary(&st.cfg.kdeconnect.device) else {
+        ui.empty(rect(a.x, a.y, a.w, 168.0), g::PHONE, tr("No paired devices"), tr("Pair your phone in KDE Connect"));
+        let cols = rect(a.x, a.y + 172.0, a.w, 36.0).columns(2, 8.0);
+        ui.button(cols[0], Some(g::REFRESH), tr("Refresh"), Kind::Normal, Act::KdeConnect(KdeAction::Refresh));
+        ui.button(cols[1], Some(g::WINDOW), tr("Open"), Kind::Normal, Act::KdeConnect(KdeAction::OpenApp));
+        return;
+    };
+
+    let mut card_h = 58.0;
+    if d.battery_reading().is_some() {
+        card_h += 42.0;
+    }
+    if d.connectivity.is_some() {
+        card_h += 28.0;
+    }
+    let card = a.cut_top(card_h + 6.0);
+    ui.card(card);
+    let mut q = card.inset(14.0, 12.0);
+    let mut head = q.cut_top(40.0);
+    let icon_box = head.cut_left(38.0);
+    ui.p.circle(icon_box.cx(), icon_box.cy(), 17.0, if d.reachable { c.accent.alpha(0.18) } else { c.track });
+    ui.p.icon(kde_glyph(d.kind), icon_box, 16.0, if d.reachable { c.accent } else { c.dim });
+    head.cut_left(10.0);
+    let status_text = if d.reachable { tr("Connected") } else { tr("Not connected") };
+    let dot_col = if d.reachable { c.good } else { c.faint };
+    let sw = ui.p.measure(status_text, 11.5, 400) + 14.0;
+    let badge = head.cut_right(sw);
+    ui.p.circle(badge.x + 4.0, badge.y + 12.0, 3.5, dot_col);
+    ui.text(status_text, rect(badge.x + 12.0, badge.y + 2.0, badge.w - 12.0, 20.0), 11.5, 400, if d.reachable { c.text } else { c.faint });
+    ui.text(d.display_name(), rect(head.x, head.y, head.w, 20.0), 14.0, 600, c.text);
+    ui.text(tr(d.kind.label()), rect(head.x, head.y + 20.0, head.w, 16.0), 11.5, 400, c.dim);
+
+    if let Some(b) = d.battery_reading() {
+        q.cut_top(6.0);
+        let mut brow = q.cut_top(36.0);
+        let mut line = brow.cut_top(20.0);
+        let bcol = kde_battery_color(b, &c, c.text);
+        let idx = ((b.charge as usize + 5) / 10).min(10);
+        let bglyph = if b.charging { g::CHARGING[idx] } else { g::BATTERY[idx] };
+        ui.p.icon(bglyph, line.cut_left(20.0), 15.0, bcol);
+        line.cut_left(4.0);
+        let pct = smooth_core::i18n::percent(b.charge);
+        let pw = ui.p.measure(&pct, 12.5, 600) + 4.0;
+        ui.right(&pct, line.cut_right(pw), 12.5, 600, bcol);
+        let state = if b.charging { tr("Charging") } else { tr("On battery") };
+        ui.text(state, line, 12.0, 400, c.dim);
+        let bar = rect(brow.x, brow.y + 5.0, brow.w, 6.0);
+        ui.p.fill(bar, 3.0, c.track);
+        let fill = (b.charge as f32 / 100.0).clamp(0.0, 1.0);
+        if fill > 0.0 {
+            ui.p.fill(rect(bar.x, bar.y, (bar.w * fill).max(6.0), bar.h), 3.0, bcol);
+        }
+    }
+
+    if let Some(cn) = &d.connectivity {
+        q.cut_top(4.0);
+        let mut crow = q.cut_top(24.0);
+        signal_bars(ui, crow.cut_right(28.0), cn.strength, c.text, c.track);
+        let label = if cn.network_type.is_empty() { tr("Cellular").to_string() } else { cn.network_type.clone() };
+        ui.p.icon(g::NETWORK, crow.cut_left(18.0), 13.0, c.dim);
+        crow.cut_left(6.0);
+        ui.text(&label, crow, 12.0, 400, c.dim);
+    }
+
+    a.cut_top(10.0);
+    if d.reachable {
+        let actions = kde_actions(d);
+        for row in actions.chunks(2) {
+            let cols = a.cut_top(38.0).columns(2, 8.0);
+            for (r, (glyph, label, act)) in cols.into_iter().zip(row) {
+                ui.button(rect(r.x, r.y, r.w, 32.0), Some(*glyph), label, Kind::Normal, Act::KdeConnect(act.clone()));
+            }
+        }
+        if !d.notifications.is_empty() {
+            a.cut_top(6.0);
+            ui.text(tr("Notifications"), a.cut_top(22.0), 12.5, 600, c.dim);
+            for note in &d.notifications {
+                let nr = a.cut_top(56.0).inset(0.0, 3.0);
+                ui.card(nr);
+                let mut inner = nr.inset(12.0, 8.0);
+                let close_r = inner.cut_right(24.0).center(22.0, 22.0);
+                ui.icon_button(close_r, g::CLOSE, tr("Dismiss"), Act::KdeConnect(KdeAction::DismissNote(d.id.clone(), note.id.clone())));
+                let head_txt = if !note.title.is_empty() { &note.title } else { &note.app };
+                let sub_txt = if !note.text.is_empty() {
+                    &note.text
+                } else if !note.title.is_empty() {
+                    &note.app
+                } else {
+                    ""
+                };
+                ui.text(head_txt, inner.cut_top(18.0), 12.5, 600, c.text);
+                ui.text(sub_txt, inner.cut_top(16.0), 11.5, 400, c.dim);
+            }
+        }
+    }
+
+    let others: Vec<_> = st.kdeconnect.devices.iter().filter(|o| o.id != d.id).collect();
+    if !others.is_empty() {
+        a.cut_top(6.0);
+        ui.text(tr("Other devices"), a.cut_top(22.0), 12.5, 600, c.dim);
+        for o in others {
+            let orow = a.cut_top(44.0).inset(0.0, 3.0);
+            ui.card(orow);
+            let mut inner = orow.inset(12.0, 6.0);
+            ui.p.icon(kde_glyph(o.kind), inner.cut_left(20.0), 14.0, if o.reachable { c.text } else { c.faint });
+            inner.cut_left(8.0);
+            let right = match o.battery_reading() {
+                Some(b) if o.reachable => smooth_core::i18n::percent(b.charge),
+                _ if o.reachable => tr("Connected").into(),
+                _ => tr("Not connected").into(),
+            };
+            let rw = ui.p.measure(&right, 11.5, 400) + 4.0;
+            ui.right(&right, inner.cut_right(rw), 11.5, 400, if o.reachable { c.dim } else { c.faint });
+            ui.text(o.display_name(), inner, 12.5, 400, if o.reachable { c.text } else { c.dim });
+            let to = o.id.clone();
+            ui.spot(orow, o.display_name(), 12.0, Act::Set(std::rc::Rc::new(move |cfg| cfg.kdeconnect.device = to.clone())));
+        }
+    }
+}
+
 fn github(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let user = &st.cfg.feeds.github;
@@ -775,6 +987,9 @@ pub fn body(ui: &mut Ui, w: &What) {
     }
     if *w == What::Widget(Island::Apps) {
         return more_apps(ui);
+    }
+    if *w == What::Widget(Island::KdeConnect) {
+        return kde_body(ui);
     }
     if *w != What::Widget(Island::Wallpaper) {
         return;

@@ -671,6 +671,70 @@ impl App {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;
             }
+            Act::KdeConnect(a) => {
+                use smooth_core::kdeconnect::{is_url, path_to_file_url};
+                use smooth_platform::kdeconnect::{self, Cmd};
+                match a {
+                    KdeAction::Refresh => {
+                        if let Some(w) = &self.to.kdeconnect {
+                            w.send(Cmd::Refresh);
+                        }
+                    }
+                    KdeAction::OpenApp => {
+                        util::thread("kdeconnect-open", kdeconnect::open_app);
+                    }
+                    KdeAction::Ring(id) => {
+                        if let Some(w) = &self.to.kdeconnect {
+                            w.send(Cmd::Ring(id));
+                            self.say("KDE Connect", tr("Ringing device"));
+                        }
+                    }
+                    KdeAction::Ping(id) => {
+                        if let Some(w) = &self.to.kdeconnect {
+                            w.send(Cmd::Ping(id));
+                            self.say("KDE Connect", tr("Ping sent"));
+                        }
+                    }
+                    KdeAction::SendClipboard(id) => {
+                        if let Some(w) = &self.to.kdeconnect {
+                            w.send(Cmd::SendClipboard(id));
+                            self.say("KDE Connect", tr("Clipboard sent"));
+                        }
+                    }
+                    KdeAction::ShareUrl(id) => {
+                        let text = clipboard::read_text(self.host).unwrap_or_default();
+                        let trimmed = text.trim();
+                        if is_url(trimmed) {
+                            if let Some(w) = &self.to.kdeconnect {
+                                w.send(Cmd::ShareUrl(id, trimmed.to_string()));
+                                self.say("KDE Connect", tr("Link sent"));
+                            }
+                        } else {
+                            self.say("KDE Connect", tr("Copy a link first"));
+                        }
+                    }
+                    KdeAction::ShareFile(id) => {
+                        if let Some(tx) = self.to.kdeconnect.as_ref().map(|w| w.sender()) {
+                            self.close(false);
+                            util::thread("kdeconnect-file", move || {
+                                if let Some(path) = crate::pick::any_file() {
+                                    let _ = tx.send(Cmd::ShareUrl(id, path_to_file_url(&path)));
+                                }
+                            });
+                        }
+                    }
+                    KdeAction::Browse(id) => {
+                        if let Some(w) = &self.to.kdeconnect {
+                            w.send(Cmd::Browse(id));
+                        }
+                    }
+                    KdeAction::DismissNote(id, note_id) => {
+                        if let Some(w) = &self.to.kdeconnect {
+                            w.send(Cmd::DismissNote(id, note_id));
+                        }
+                    }
+                }
+            }
             Act::RunDialog => self.run_dialog(),
             Act::Terminal(admin) => {
                 self.expect();

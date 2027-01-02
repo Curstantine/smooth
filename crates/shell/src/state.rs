@@ -112,6 +112,8 @@ pub enum Menu {
     Adapter,
     /// The graphics cards.
     Card,
+    /// The paired KDE Connect devices.
+    KdeDevice,
     RecycleBin,
     /// The question before a page of the settings starts over, or with About all of them.
     Reset(Page),
@@ -233,6 +235,20 @@ impl Act {
             _ => None,
         }
     }
+}
+
+/// Actions triggered on the KDE Connect island/panel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KdeAction {
+    Refresh,
+    OpenApp,
+    Ring(String),
+    Ping(String),
+    SendClipboard(String),
+    ShareUrl(String),
+    ShareFile(String),
+    Browse(String),
+    DismissNote(String, String),
 }
 
 /// What happens when something is clicked.
@@ -377,6 +393,7 @@ pub enum Act {
     TrayMenu(usize),
     Wallpaper(String),
     ScreenDay(i64),
+    KdeConnect(KdeAction),
     RunDialog,
     /// As administrator?
     Terminal(bool),
@@ -737,6 +754,7 @@ pub struct State {
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
+    pub kdeconnect: smooth_core::kdeconnect::Snapshot,
     pub update: Update,
     /// A small picture of the desktop of each screen.
     pub desktops: std::collections::HashMap<isize, Rc<Bitmap>>,
@@ -946,6 +964,7 @@ impl State {
             accounts: vec![],
             found: Default::default(),
             github: vec![],
+            kdeconnect: Default::default(),
             update: Update::default(),
             desktops: Default::default(),
             desks: Default::default(),
