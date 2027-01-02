@@ -266,19 +266,19 @@ fn zone_width<K: Copy>(items: &[Item<K>], gap: f32) -> f32 {
     }
 }
 
-/// Whether three zones (left, optional center, right) fit within `width` with padding and gaps.
-pub fn top_bar_fits<K: Copy>(left: &[Item<K>], center: Option<Item<K>>, right: &[Item<K>], width: f32, pad: f32, gap: f32, section_gap: f32) -> bool {
+/// Whether three zones (left, center, right) fit within `width` with padding and gaps.
+pub fn top_bar_fits<K: Copy>(left: &[Item<K>], center: &[Item<K>], right: &[Item<K>], width: f32, pad: f32, gap: f32, section_gap: f32) -> bool {
     let left_w = zone_width(left, gap);
     let right_w = zone_width(right, gap);
-    let center_w = center.map_or(0.0, |c| c.w);
-    let zones = (!left.is_empty() as usize) + (center.is_some() as usize) + (!right.is_empty() as usize);
+    let center_w = zone_width(center, gap);
+    let zones = (!left.is_empty() as usize) + (!center.is_empty() as usize) + (!right.is_empty() as usize);
     let zone_gaps = section_gap * zones.saturating_sub(1) as f32;
     2.0 * pad + left_w + center_w + right_w + zone_gaps <= width
 }
 
-/// Places left, optional center, and right items across a full-width top bar without overlap when space permits.
-pub fn top_bar<K: Copy>(left: &[Item<K>], center: Option<Item<K>>, right: &[Item<K>], width: f32, pad: f32, gap: f32, section_gap: f32) -> Vec<Placed<K>> {
-    let mut out = Vec::with_capacity(left.len() + center.is_some() as usize + right.len());
+/// Places left, center, and right items across a full-width top bar without overlap when space permits.
+pub fn top_bar<K: Copy>(left: &[Item<K>], center: &[Item<K>], right: &[Item<K>], width: f32, pad: f32, gap: f32, section_gap: f32) -> Vec<Placed<K>> {
+    let mut out = Vec::with_capacity(left.len() + center.len() + right.len());
     let mut x = pad;
     for (idx, item) in left.iter().enumerate() {
         if idx > 0 {
@@ -290,12 +290,19 @@ pub fn top_bar<K: Copy>(left: &[Item<K>], center: Option<Item<K>>, right: &[Item
     let left_end = if left.is_empty() { pad } else { x };
     let right_total = zone_width(right, gap);
     let right_start = (width - pad - right_total).max(pad);
-    if let Some(c) = center {
-        let ideal = ((width - c.w) / 2.0).round();
+    if !center.is_empty() {
+        let center_total = zone_width(center, gap);
+        let ideal = ((width - center_total) / 2.0).round();
         let min_x = if left.is_empty() { pad } else { left_end + section_gap };
-        let max_x = (if right.is_empty() { width - pad } else { right_start - section_gap }) - c.w;
-        let cx = if min_x <= max_x { ideal.clamp(min_x, max_x).round() } else { ideal.clamp(pad, (width - pad - c.w).max(pad)).round() };
-        out.push(Placed { kind: c.kind, x: cx, w: c.w });
+        let max_x = (if right.is_empty() { width - pad } else { right_start - section_gap }) - center_total;
+        let mut cx = if min_x <= max_x { ideal.clamp(min_x, max_x).round() } else { ideal.clamp(pad, (width - pad - center_total).max(pad)).round() };
+        for (idx, item) in center.iter().enumerate() {
+            if idx > 0 {
+                cx += gap;
+            }
+            out.push(Placed { kind: item.kind, x: cx, w: item.w });
+            cx += item.w;
+        }
     }
     let mut rx = right_start;
     for (idx, item) in right.iter().enumerate() {
@@ -306,6 +313,20 @@ pub fn top_bar<K: Copy>(left: &[Item<K>], center: Option<Item<K>>, right: &[Item
         rx += item.w;
     }
     out
+}
+
+/// Where a dragged island belongs in a top bar, held with its middle at `x`.
+pub fn top_bar_drop_at<K: Copy>(parts: [&[Item<K>]; 3], held: Item<K>, x: f32, now: (usize, usize), width: f32, pad: f32, gap: f32, section_gap: f32) -> (usize, usize) {
+    let away = |(z, n): (usize, usize)| {
+        let mut all = parts.map(<[_]>::to_vec);
+        all[z].insert(n, held);
+        let before: usize = all[..z].iter().map(Vec::len).sum();
+        let p = top_bar(&all[0], &all[1], &all[2], width, pad, gap, section_gap)[before + n];
+        (p.x + p.w / 2.0 - x).abs()
+    };
+    let places = (0..3).flat_map(|z| (0..=parts[z].len()).map(move |n| (z, n)));
+    let least = |p: &(usize, usize)| away(*p) - if *p == now { 1.0 } else { 0.0 };
+    places.min_by(|a, b| least(a).total_cmp(&least(b))).unwrap_or(now)
 }
 
 /// How high the window that draws is to be, on a screen of `full`. `rest`: what the bar needs, or `None` while something is open
@@ -554,23 +575,42 @@ mod tests {
     #[test]
     fn top_bar_centers_and_clamps_without_overlap() {
         let left = [it('a', 100.0), it('b', 80.0)];
-        let center = Some(it('p', 200.0));
+        let center = [it('p', 200.0)];
         let right = [it('s', 150.0)];
-        assert!(top_bar_fits(&left, center, &right, 1000.0, 4.0, 2.0, 8.0));
-        let p = top_bar(&left, center, &right, 1000.0, 4.0, 2.0, 8.0);
+        assert!(top_bar_fits(&left, &center, &right, 1000.0, 4.0, 2.0, 8.0));
+        let p = top_bar(&left, &center, &right, 1000.0, 4.0, 2.0, 8.0);
         assert_eq!(p, vec![Placed { kind: 'a', x: 4.0, w: 100.0 }, Placed { kind: 'b', x: 106.0, w: 80.0 }, Placed { kind: 'p', x: 400.0, w: 200.0 }, Placed { kind: 's', x: 846.0, w: 150.0 }]);
 
+        let multi_center = [it('p', 120.0), it('q', 78.0)];
+        assert!(top_bar_fits(&left, &multi_center, &right, 1000.0, 4.0, 2.0, 8.0));
+        let p = top_bar(&left, &multi_center, &right, 1000.0, 4.0, 2.0, 8.0);
+        assert_eq!(p[2], Placed { kind: 'p', x: 400.0, w: 120.0 });
+        assert_eq!(p[3], Placed { kind: 'q', x: 522.0, w: 78.0 });
+
         let wide_left = [it('a', 450.0)];
-        assert!(top_bar_fits(&wide_left, center, &right, 1000.0, 4.0, 2.0, 8.0));
-        let p = top_bar(&wide_left, center, &right, 1000.0, 4.0, 2.0, 8.0);
+        assert!(top_bar_fits(&wide_left, &center, &right, 1000.0, 4.0, 2.0, 8.0));
+        let p = top_bar(&wide_left, &center, &right, 1000.0, 4.0, 2.0, 8.0);
         assert_eq!(p[1], Placed { kind: 'p', x: 462.0, w: 200.0 });
 
         let wide_right = [it('s', 450.0)];
-        let p = top_bar(&[it('a', 80.0)], center, &wide_right, 1000.0, 4.0, 2.0, 8.0);
+        let p = top_bar(&[it('a', 80.0)], &center, &wide_right, 1000.0, 4.0, 2.0, 8.0);
         assert_eq!(p[1], Placed { kind: 'p', x: 338.0, w: 200.0 });
 
-        assert_eq!(top_bar(&[], center, &[], 1000.0, 4.0, 2.0, 8.0), vec![Placed { kind: 'p', x: 400.0, w: 200.0 }]);
-        assert!(top_bar_fits(&[it('a', 490.0)], None, &[it('s', 494.0)], 1000.0, 4.0, 2.0, 8.0));
-        assert!(!top_bar_fits(&[it('a', 491.0)], None, &[it('s', 494.0)], 1000.0, 4.0, 2.0, 8.0));
+        assert_eq!(top_bar(&[], &center, &[], 1000.0, 4.0, 2.0, 8.0), vec![Placed { kind: 'p', x: 400.0, w: 200.0 }]);
+        assert!(top_bar_fits(&[it('a', 490.0)], &[], &[it('s', 494.0)], 1000.0, 4.0, 2.0, 8.0));
+        assert!(!top_bar_fits(&[it('a', 491.0)], &[], &[it('s', 494.0)], 1000.0, 4.0, 2.0, 8.0));
+    }
+    #[test]
+    fn top_bar_drag_picks_closest_zone_and_slot() {
+        let (l, m, r) = ([it('d', 100.0)], [it('p', 200.0)], [it('s', 140.0)]);
+        let at = |held, parts, x, now| top_bar_drop_at(parts, held, x, now, 1000.0, 4.0, 2.0, 8.0);
+        let c = |x| at(it('c', 80.0), [&l, &m, &r], x, (1, 1));
+        let mut way: Vec<_> = (0..1000).map(|x| c(x as f32)).collect();
+        way.dedup();
+        assert_eq!(way, [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1)]);
+        // Empty left and right zones are still reachable.
+        assert_eq!(at(it('s', 100.0), [&[], &m, &[]], 60.0, (1, 1)), (0, 0));
+        assert_eq!(at(it('s', 100.0), [&[], &m, &[]], 500.0, (1, 1)), (1, 1));
+        assert_eq!(at(it('s', 100.0), [&[], &m, &[]], 940.0, (1, 1)), (2, 0));
     }
 }

@@ -33,27 +33,25 @@ pub fn top_bar_rect(ctx: Ctx) -> Rect {
     rect(0.0, 0.0, ctx.w, bar::H)
 }
 
-/// Lay out the non-app sections inside the full-width top bar.
+/// Lay out the non-app sections inside the full-width top bar according to the configured zones and order.
 pub fn top_bar_sections(st: &State, sh: &Shared, ctx: Ctx) -> Vec<(Island, Rect)> {
-    let order: Vec<Island> = st.islands_on(ctx.monitor).collect();
+    let order: Vec<Island> = st.islands_on(ctx.monitor).filter(|i| *i != Island::Apps).collect();
+    let at = |i: Island| order.iter().position(|o| *o == i).unwrap_or(0);
+    let from_pill = |i: Island| at(i).abs_diff(at(Island::Pill));
+    let rank = |i: Island| (!matches!(i, Island::Tray | Island::Desktops | Island::ShowDesktop), from_pill(i));
     let measure = |kind: Island| Item { kind, w: bar::size_at_height(st, sh, ctx, kind, bar::H).0 };
-    let mut left: Vec<_> = order.iter().copied().filter(|i| !matches!(i, Island::Apps | Island::Pill | Island::Ai | Island::Tray | Island::Status | Island::ShowDesktop)).map(measure).collect();
-    let center = order.contains(&Island::Pill).then(|| measure(Island::Pill));
-    let mut right: Vec<_> =
-        [Island::Ai, Island::Tray, Island::Status, Island::ShowDesktop].into_iter().filter(|i| order.contains(i)).map(measure).filter(|i| i.kind != Island::Tray || i.w > 0.0).collect();
-    while !top_bar_fits(&left, center, &right, ctx.w, TOP_PAD, TOP_GAP, TOP_SECTION_GAP) {
-        if let Some(idx) = left.iter().rposition(|i| !i.kind.fixed()) {
-            left.remove(idx);
-            continue;
-        }
-        let drop = [Island::ShowDesktop, Island::Ai, Island::Tray].into_iter().find_map(|kind| right.iter().position(|i| i.kind == kind && !i.kind.fixed()));
-        if let Some(idx) = drop {
-            right.remove(idx);
-        } else {
-            break;
-        }
+    let mut zones = Bar::ZONES.map(|z| order.iter().copied().filter(|i| st.cfg.bar.zone(*i) == Some(z)).map(measure).filter(|i| i.kind != Island::Tray || i.w > 0.0).collect::<Vec<_>>());
+    while !top_bar_fits(&zones[0], &zones[1], &zones[2], ctx.w, TOP_PAD, TOP_GAP, TOP_SECTION_GAP) {
+        let drop = zones
+            .iter()
+            .enumerate()
+            .flat_map(|(z, items)| items.iter().enumerate().map(move |(idx, item)| (z, idx, item.kind)))
+            .filter(|(_, _, kind)| !kind.fixed())
+            .max_by_key(|(_, _, kind)| rank(*kind));
+        let Some((z, idx, _)) = drop else { break };
+        zones[z].remove(idx);
     }
-    top_bar(&left, center, &right, ctx.w, TOP_PAD, TOP_GAP, TOP_SECTION_GAP).into_iter().map(|p| (p.kind, rect(p.x, 0.0, p.w, bar::H))).collect()
+    top_bar(&zones[0], &zones[1], &zones[2], ctx.w, TOP_PAD, TOP_GAP, TOP_SECTION_GAP).into_iter().map(|p| (p.kind, rect(p.x, 0.0, p.w, bar::H))).collect()
 }
 
 /// Place the floating app dock centered at the bottom edge. Fills in `ctx.apps`.
@@ -221,10 +219,10 @@ pub fn anchored(what: &What, from: Rect, places: &[(Island, Rect)]) -> Rect {
 
 /// Islands that are switched on and find no room on a screen.
 pub fn no_room(st: &State, sh: &Shared, mut ctx: Ctx) -> Vec<Island> {
-    let there = islands(st, sh, &mut ctx, None);
-    let empty_tray = st.cfg.bar.edge.turn(bar::size(st, sh, ctx, Island::Tray)).0 == 0.0;
+    let there = if st.cfg.bar.bar_mode { top_bar_sections(st, sh, ctx) } else { islands(st, sh, &mut ctx, None) };
+    let empty_tray = if st.cfg.bar.bar_mode { bar::size_at_height(st, sh, ctx, Island::Tray, bar::H).0 == 0.0 } else { st.cfg.bar.edge.turn(bar::size(st, sh, ctx, Island::Tray)).0 == 0.0 };
     let idle_pill = st.pill_away(ctx.monitor);
-    smooth_core::layout::missing_islands(st.islands_on(ctx.monitor), |i| there.iter().any(|t| t.0 == i), empty_tray, idle_pill)
+    smooth_core::layout::missing_islands(st.islands_on(ctx.monitor).filter(|i| !(st.cfg.bar.bar_mode && *i == Island::Apps)), |i| there.iter().any(|t| t.0 == i), empty_tray, idle_pill)
 }
 /// Where along the bar a pill of that length goes when it comes out without the others: into the middle, or to its end.
 pub fn alone(st: &State, ctx: Ctx, len: f32) -> f32 {
@@ -899,5 +897,54 @@ mod tests {
         assert!(top_menu.y >= bar::H + 4.0);
         let dock_menu = at(&st, ctx, dock.cx(), dock.cy(), (200.0, 260.0));
         assert!(dock_menu.bottom() <= dock.y - 4.0);
+    }
+    #[test]
+    fn bar_mode_respects_island_zones_and_order() {
+        let sh = shared();
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.bar_mode = true;
+        st.cfg.bar.edge = Edge::Top;
+        st.cfg.bar.left = vec![Island::Status, Island::Cpu];
+        st.cfg.bar.order = vec![Island::Apps, Island::Memory, Island::Pill];
+        st.cfg.bar.right = vec![Island::Disk, Island::Ai];
+
+        let sections = top_bar_sections(&st, &sh, ctx);
+        let kinds: Vec<_> = sections.iter().map(|(i, _)| *i).collect();
+        assert_eq!(kinds, [Island::Status, Island::Cpu, Island::Memory, Island::Pill, Island::Disk, Island::Ai]);
+
+        let rect_of = |i: Island| sections.iter().find(|(k, _)| *k == i).unwrap().1;
+        assert_eq!(rect_of(Island::Status).x, TOP_PAD);
+        assert_eq!(rect_of(Island::Cpu).x, rect_of(Island::Status).right() + TOP_GAP);
+        assert_eq!(rect_of(Island::Pill).x, rect_of(Island::Memory).right() + TOP_GAP);
+        let mid_center = (rect_of(Island::Memory).x + rect_of(Island::Pill).right()) / 2.0;
+        assert!((mid_center - ctx.w / 2.0).abs() <= 1.0);
+        assert_eq!(rect_of(Island::Ai).right(), ctx.w - TOP_PAD);
+        assert_eq!(rect_of(Island::Ai).x, rect_of(Island::Disk).right() + TOP_GAP);
+
+        // Moving an island to another zone updates its position immediately.
+        st.cfg.bar.put(Island::Status, Some(Zone::Right));
+        st.cfg.bar.put(Island::Disk, Some(Zone::Left));
+        let moved = top_bar_sections(&st, &sh, ctx);
+        let moved_kinds: Vec<_> = moved.iter().map(|(i, _)| *i).collect();
+        assert_eq!(moved_kinds, [Island::Cpu, Island::Disk, Island::Memory, Island::Pill, Island::Status, Island::Ai]);
+
+        // Preset layouts also apply in bar mode.
+        st.cfg.bar.arrange(smooth_core::config::Layout::Windows);
+        let win = top_bar_sections(&st, &sh, ctx);
+        let win_rect = |i: Island| win.iter().find(|(k, _)| *k == i).unwrap().1;
+        assert!((win_rect(Island::Pill).cx() - ctx.w / 2.0).abs() <= 1.0);
+        assert!(win_rect(Island::Status).x > ctx.w / 2.0);
+        assert!(win_rect(Island::Disk).x > ctx.w / 2.0);
+    }
+    #[test]
+    fn bar_mode_no_room_ignores_apps_and_checks_top_bar() {
+        let sh = shared();
+        let (ctx, mut st) = screen(800.0, 600.0);
+        st.cfg.bar.bar_mode = true;
+        st.cfg.bar.edge = Edge::Top;
+        st.cfg.bar.order = Island::ALL.to_vec();
+        let lost = no_room(&st, &sh, ctx);
+        assert!(!lost.contains(&Island::Apps));
+        assert!(lost.contains(&Island::Github) && lost.iter().all(|i| !i.fixed() && *i != Island::Tray), "{lost:?}");
     }
 }

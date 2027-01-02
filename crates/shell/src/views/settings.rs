@@ -765,7 +765,7 @@ fn islands(l: &mut List) {
     if !cfg.bar.locked {
         l.note(tr("Drag islands along the bar to arrange them."));
     }
-    let ends = match cfg.bar.edge.upright() {
+    let ends = match cfg.bar.bar_edge().upright() {
         true => [tr("Top"), tr("Bottom")],
         // Where one reads from right to left, the first group is on the right.
         false if st.rtl => [tr("Right"), tr("Left")],
@@ -786,6 +786,7 @@ fn islands(l: &mut List) {
             .collect();
         match i {
             Island::Tray if !cfg.bar.has_tray() => {}
+            Island::Apps if cfg.bar.bar_mode => {}
             _ => {
                 let sub = l.room(i);
                 l.pick(island_name(i), sub, &places)

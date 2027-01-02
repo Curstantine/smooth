@@ -3,7 +3,7 @@ use crate::acts::At;
 use crate::app::{App, Tick};
 use crate::drop::{self, Does, Hint, Load};
 use crate::jobs::Msg;
-use crate::layout::GAP;
+use crate::layout::{GAP, TOP_GAP, TOP_PAD, TOP_SECTION_GAP};
 use crate::overlay::{in_the_middle, Cargo, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{DragIcon, Place, Poke, Pull};
@@ -16,7 +16,7 @@ use smooth_core::config::{Bar, General, Island, Scrolling, TrayDrop, Wheel};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::finger::{self, Finger, Lift, Step, Under};
 use smooth_core::i18n::{plural, tr};
-use smooth_core::layout::{drop_at, drop_index, move_item, Item, Seat};
+use smooth_core::layout::{drop_at, drop_index, move_item, top_bar_drop_at, Item, Seat};
 use smooth_core::start::{Drag, Target, Tile};
 use smooth_core::tasks::pointer_moved;
 use smooth_core::{rect, Rect};
@@ -255,6 +255,13 @@ impl App {
                         self.squeeze(n, Slot::Bar(i), false);
                         self.feel(n, Slot::Bar(i), place, None);
                         self.take_island(n, i, from, at);
+                    }
+                    (Slot::TopBar, None) if far > ISLAND_DRAG => {
+                        if let Some((i, _)) = self.top_bar_island(n, *px, *py).filter(|(i, _)| self.can_drag(n, *i)) {
+                            let (place, from) = (*place, along((*px, *py)));
+                            self.feel(n, Slot::TopBar, place, None);
+                            self.take_island(n, i, from, at);
+                        }
                     }
                     (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
                         let (place, px, py) = (*place, *px, *py);
@@ -708,7 +715,16 @@ impl App {
                 self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
             } else {
                 self.set_field(self.home_field().filter(|f| *f != Field::Find));
-                if let (Slot::Bar(i), Button::Left, true) = (slot, button, self.is_island(n, slot)) {
+                let island = if button == Button::Left && self.is_island(n, slot) {
+                    match slot {
+                        Slot::Bar(i) => Some(i),
+                        Slot::TopBar => self.top_bar_island(n, x, y).map(|(i, _)| i),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                if let Some(i) = island {
                     win::capture(Some(h));
                     self.grab = Grab::Rim(i, x, y);
                 }
@@ -1048,13 +1064,28 @@ impl App {
             self.set(|c| c.bar.pins = Some(pins));
         }
     }
+    /// The top-bar island section under `(x, y)` in desktop coordinates, if any.
+    fn top_bar_island(&self, n: usize, x: f32, y: f32) -> Option<(Island, Rect)> {
+        let s = self.screens[n].surface(Slot::TopBar)?;
+        let (lx, ly) = s.local(x, y)?;
+        s.page.out.sections.iter().find(|(_, r)| r.contains(lx, ly)).map(|(i, r)| (*i, r.offset(s.rect.x, s.rect.y)))
+    }
+    fn island_rect(&self, n: usize, i: Island) -> Option<Rect> {
+        if self.st.cfg.bar.bar_mode && i != Island::Apps {
+            let s = self.screens[n].surface(Slot::TopBar)?;
+            s.page.out.sections.iter().find(|(k, _)| *k == i).map(|(_, r)| r.offset(s.rect.x, s.rect.y))
+        } else {
+            self.screens[n].island(i)
+        }
+    }
     /// Can this island be dragged now? The settings may stay open meanwhile: they are what says that it can.
     fn can_drag(&self, n: usize, i: Island) -> bool {
-        !self.st.cfg.bar.bar_mode && !self.st.cfg.bar.locked && self.screens[n].side == Side::Here && self.is_island(n, Slot::Bar(i)) && (self.soft || self.panel().is_none_or(in_the_middle))
+        let on_bar = if self.st.cfg.bar.bar_mode { i != Island::Apps && self.screens[n].surface(Slot::TopBar).is_some() } else { self.is_island(n, Slot::Bar(i)) };
+        !self.st.cfg.bar.locked && self.screens[n].side == Side::Here && on_bar && (self.soft || self.panel().is_none_or(in_the_middle))
     }
     /// Take an island that was pressed at `px`; it stays under the pointer the way it was taken.
     fn take_island(&mut self, n: usize, i: Island, px: f32, x: f32) {
-        let Some(r) = self.screens[n].island(i) else { return };
+        let Some(r) = self.island_rect(n, i) else { return };
         let grip = px - self.screens[n].seat(r).middle();
         self.hide_tip();
         // On an upright bar it is carried in short.
@@ -1067,6 +1098,22 @@ impl App {
     }
     /// The island is held with its middle at `x`, and the others make room where it would go.
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {
+        if self.st.cfg.bar.bar_mode && i != Island::Apps {
+            let (s, bar) = (&self.screens[n], &self.st.cfg.bar);
+            let Some(sections) = s.surface(Slot::TopBar).map(|tb| tb.page.out.sections.as_slice()) else { return };
+            let Some(held) = sections.iter().find(|(k, _)| *k == i).map(|(_, r)| Item { kind: i, w: r.w }) else { return };
+            let rows = Bar::ZONES.map(|z| bar.row(z).iter().filter_map(|k| sections.iter().find(|(sk, _)| sk == k).map(|(_, r)| Item { kind: *k, w: r.w })).collect::<Vec<_>>());
+            let Some(now) = rows.iter().enumerate().find_map(|(z, r)| Some((z, r.iter().position(|k| k.kind == i)?))) else { return };
+            let others = rows.map(|r| r.into_iter().filter(|k| k.kind != i).collect::<Vec<_>>());
+            let whole = s.ctx.w;
+            let x = if crate::layout::mirrored(&self.st) { whole - x } else { x };
+            let to = top_bar_drop_at([&others[0], &others[1], &others[2]], held, x, now, whole, TOP_PAD, TOP_GAP, TOP_SECTION_GAP);
+            if to != now {
+                let after = to.1.checked_sub(1).map(|k| others[to.0][k].kind);
+                self.set(|c| c.bar.move_to(i, Bar::ZONES[to.0], after));
+            }
+            return;
+        }
         self.shown.held = Some((self.screens[n].m.id, i, x));
         self.dirty |= topic::VIEW;
         let (s, bar) = (&self.screens[n], &self.st.cfg.bar);
