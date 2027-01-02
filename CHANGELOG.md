@@ -3,6 +3,21 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.7
+
+### Changed
+
+- Rebased onto upstream Smooth 0.7.2, bringing over 160 upstream fixes (see `0.7.2` below).
+
+### New
+
+- Added a KDE Connect island with a live battery gauge, detail panel, and action icons for KDE Connect pill hints.
+- Respected configured island zones, order, and dragging in bar mode.
+
+### Fixed
+
+- Called `loadedPlugins` as a D-Bus method in the KDE Connect watcher.
+
 ## 0.7.6
 
 ### Fixed
